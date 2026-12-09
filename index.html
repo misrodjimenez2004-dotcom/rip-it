@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Phaser 3 Test Scene</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 1rem; background: #111827; color: #f9fafb; font: 1rem system-ui; }
+      main { max-width: 36rem; margin: auto; }
+      h1 { font-size: 1.5rem; }
+      #scene canvas { display: block; max-width: 100%; height: auto !important; touch-action: none; }
+      .controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+      button { min-height: 44px; min-width: 44px; padding: .5rem .75rem; color: #111827; font: inherit; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Phaser 3 Test Scene</h1>
+      <p>Collect the three gold markers. Tap a tile or use the arrow keys.</p>
+      <div id="scene" aria-label="Test scene board"></div>
+      <p id="status" role="status">Loading scene…</p>
+      <div class="controls" aria-label="Scene controls">
+        <button data-direction="left">← <span>Left</span></button>
+        <button data-direction="up">↑ <span>Up</span></button>
+        <button data-direction="down">↓ <span>Down</span></button>
+        <button data-direction="right">→ <span>Right</span></button>
+        <button id="restart">Restart</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
