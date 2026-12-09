@@ -17,6 +17,30 @@
   </head>
   <body>
     <main id="desk" aria-label="RIP IT collector's desk">
+      <aside id="store" aria-label="RIP IT in-game pack shop" hidden>
+        <div class="browser-bar"><span class="browser-lights" aria-hidden="true"></span><span>www.ripit.net</span></div>
+        <div class="store-brand"><strong>RIP IT</strong><span>PACK SHOP</span></div>
+        <div class="shelf-label"><span>BOOSTER PACKS</span><span aria-hidden="true">▼</span></div>
+        <div class="products" aria-label="Booster packs" tabindex="0">
+          <article class="product">
+            <div class="product-art"><img src="/art/pack.png" alt="Purple Starter Pack"></div>
+            <h2>Starter Pack</h2>
+            <p class="product-price" id="shop-price">$30</p>
+            <button id="buy-pack" type="button" disabled>BUY PACK</button>
+          </article>
+          <article class="product locked">
+            <div class="product-art"><img src="/art/pack-odd-jobs.png" alt=""></div>
+            <h2>Odd Jobs</h2>
+            <p>LOCKED</p>
+          </article>
+          <article class="product locked">
+            <div class="product-art"><img src="/art/pack-after-hours.png" alt=""></div>
+            <h2>After Hours</h2>
+            <p>LOCKED</p>
+          </article>
+        </div>
+      </aside>
+      <button id="checkout" type="button" disabled hidden>CHECKOUT</button>
       <p id="status" class="sr-only" role="status">Loading the collector's desk.</p>
     </main>
     <script type="module" src="/src/main.js"></script>

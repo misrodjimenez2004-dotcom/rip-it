@@ -12,9 +12,14 @@ npm run dev
 ```
 
 The dev server listens on port 3000. Play in landscape with touch or a mouse.
-Tap a pack in the shop, drag across its top seam from either end, then swipe
-the cards left to keep them or right to sell them. Dollars, the binder count,
-and the sound preference are saved in the current browser.
+Buy a pack from the in-game storefront, drag across its top seam from either
+end, then swipe cards left to collect them or right to queue them in the sale
+tray. Tap Checkout to sell the whole tray. Tap the binder to turn pages or lift
+a collected card out of its sleeve for inspection.
+
+Wallet balance, discovered cards, pending sales, and the sound preference are
+saved in the current browser. Older saves only recorded a total for kept
+cards, so their individual identities are unavailable to the binder.
 
 Run `npm run build` for a production build and `npm run preview` to serve it
 on port 3000. Stop the dev server before starting the production preview.

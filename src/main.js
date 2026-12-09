@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { CollectionBinder } from './binder.js';
+import './store.css';
 
 const WIDTH = 960;
 const HEIGHT = 600;
@@ -7,9 +9,8 @@ const PACK = { w: 161, h: 242 };
 const CARD = { w: 196, h: 196 * 502 / 374 };
 const SEAM = -88;
 const PRICE = 30;
-const SHOP = { x: 159, y: 318 };
-const BINDER = { x: 803, y: 210 };
-const TRAY = { x: 803, y: 434 };
+const BINDER = { x: 803, y: 188 };
+const TRAY = { x: 803, y: 425 };
 const EDITION = [
   { art: 'pigeon', name: 'Blue-Eyed White Pigeon' },
   { art: 'exhaustia', name: 'Exhaustia' },
@@ -21,9 +22,16 @@ const EDITION = [
   { art: 'tinzo', name: 'Tinzo' },
 ];
 const PACK_VALUES = [12, 22, 16];
-const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell'];
+const SETS = [{ name: 'Starter Set', cards: EDITION }];
+const CARD_IDS = new Set(SETS.flatMap(set => set.cards.map(card => card.art)));
+const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register'];
 const STATUS = document.querySelector('#status');
 const DESK = document.querySelector('#desk');
+const STORE = document.querySelector('#store');
+const BUY = document.querySelector('#buy-pack');
+const SHOP_PRICE = document.querySelector('#shop-price');
+const PRODUCT = STORE.querySelector('.product img');
+const CHECKOUT = document.querySelector('#checkout');
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 0,
 });
@@ -33,20 +41,29 @@ const clamp = Phaser.Math.Clamp;
 function savedDesk() {
   try {
     const record = JSON.parse(localStorage.getItem('rip-it-desk'));
-    if (Number.isSafeInteger(record?.credits) && record.credits >= 0 &&
-        Number.isSafeInteger(record?.kept) && record.kept >= 0) return record;
+    if (Number.isSafeInteger(record?.credits) && record.credits >= 0) {
+      return {
+        credits: record.credits,
+        kept: Number.isSafeInteger(record.kept) && record.kept >= 0 ? record.kept : 0,
+        muted: Boolean(record.muted),
+        collection: Array.isArray(record.collection)
+          ? [...new Set(record.collection.filter(art => CARD_IDS.has(art)))] : [],
+        pending: Array.isArray(record.pending)
+          ? record.pending.filter(card => CARD_IDS.has(card?.art) && PACK_VALUES.includes(card.value)) : [],
+      };
+    }
   } catch {
     // The desk remains playable when storage is unavailable.
   }
-  return { credits: 90, kept: 0, muted: false };
+  return { credits: 90, kept: 0, muted: false, collection: [], pending: [] };
 }
 
 class CollectorDesk extends Phaser.Scene {
   preload() {
-    for (const key of ['desk', 'pack', 'binder', 'shop', 'tray']) {
+    for (const key of ['desk', 'pack', 'binder', 'tray']) {
       this.load.image(key, '/art/' + key + '.png');
     }
-    for (const { art } of EDITION) this.load.image(art, '/art/cards/' + art + '.png');
+    for (const art of CARD_IDS) this.load.image(art, '/art/cards/' + art + '.png');
     for (const key of CUES) this.load.audio(key, '/audio/' + key + '.mp3');
   }
 
@@ -58,23 +75,13 @@ class CollectorDesk extends Phaser.Scene {
     this.soldCards = [];
     this.nextCard = 0;
     this.add.image(WIDTH / 2, HEIGHT / 2, 'desk').setDisplaySize(1600, HEIGHT);
-    this.title = this.label(0, 34, 'RIP IT', 32, '#fff0ce');
+    this.book = new CollectionBinder(this, SETS);
+    const controls = new AbortController();
+    BUY.addEventListener('click', () => this.buy(), { signal: controls.signal });
+    CHECKOUT.addEventListener('click', () => this.checkout(), { signal: controls.signal });
 
-    this.shopRack = this.add.image(0, SHOP.y, 'shop').setScale(2);
-    this.shopTitle = this.label(0, 153, 'PACK SHOP', 17, '#fff1d8').setOrigin(0.5);
-    this.shopStock = this.label(0, 464, 'STARTER PACK', 14, '#fff1d8').setOrigin(0.5);
-    this.priceLabel = this.label(0, 412, '', 15, '#503951').setOrigin(0.5).setShadow(0, 0);
-    this.backPack = this.add.image(0, SHOP.y - 9, 'pack')
-      .setScale(1.28).setAngle(11).setDepth(0.5);
-    this.shopPack = this.add.image(0, SHOP.y - 4, 'pack')
-      .setScale(1.37).setAngle(-8).setDepth(1);
-    for (const pack of [this.shopPack, this.backPack]) {
-      pack.setInteractive({ useHandCursor: true });
-      pack.on('pointerdown', () => this.buy());
-    }
-
-    this.cashLabel = this.label(0, 36, '', 18, '#fff0ce').setOrigin(1, 0);
-    this.muteLabel = this.label(0, 60, '', 13, '#f7e6d5').setOrigin(1, 0);
+    this.cashLabel = this.label(0, 24, '', 18, '#fff0ce').setOrigin(1, 0);
+    this.muteLabel = this.label(0, 47, '', 13, '#f7e6d5').setOrigin(1, 0);
     this.muteLabel.setPadding(15, 18, 0, 18).setInteractive({ useHandCursor: true });
     this.muteLabel.on('pointerdown', () => {
       this.ledger.muted = !this.ledger.muted;
@@ -83,14 +90,18 @@ class CollectorDesk extends Phaser.Scene {
       if (!this.ledger.muted) this.play('place', 0.38);
     });
 
-    this.binder = this.add.image(0, BINDER.y, 'binder').setScale(2);
-    this.binderLabel = this.label(0, 339, '', 14, '#fff0e7').setOrigin(0.5);
-    this.sellTray = this.add.image(0, TRAY.y + 20, 'tray').setScale(2);
-    this.trayLabel = this.label(0, 556, 'SELL TRAY', 16, '#e3fff5').setOrigin(0.5);
-    this.hintText = this.label(WORK.x, 540, '', 15, '#fff0ce').setOrigin(0.5).setDepth(30);
+    this.binder = this.add.image(0, BINDER.y, 'binder').setScale(2).setInteractive({ useHandCursor: true });
+    this.binder.on('pointerup', () => this.book.open());
+    this.binderLabel = this.label(0, 313, '', 14, '#fff0e7').setOrigin(0.5);
+    this.sellTray = this.add.image(0, TRAY.y + 4, 'tray').setScale(2);
+    this.trayLabel = this.label(0, 521, '', 13, '#e3fff5').setOrigin(0.5);
+    this.hintText = this.label(WORK.x, 548, '', 13, '#fff0ce').setOrigin(0.5).setDepth(30);
     this.layoutDesk(this.scale.gameSize);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.layoutDesk, this);
-    this.hint('TAP A PACK TO BEGIN', 'Tap a pack to begin.');
+    const hudObserver = new ResizeObserver(() => this.layoutControls());
+    hudObserver.observe(this.game.canvas);
+    this.renderTray();
+    this.hint('BUY A PACK TO BEGIN', 'Buy a pack to begin.');
     this.save();
 
     this.input.on('pointerdown', this.press, this);
@@ -101,6 +112,8 @@ class CollectorDesk extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.BLUR, this.cancel, this);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.layoutDesk, this);
+      controls.abort();
+      hudObserver.disconnect();
     });
   }
 
@@ -110,23 +123,36 @@ class CollectorDesk extends Phaser.Scene {
     const camera = this.cameras.main;
     camera.setScroll(-margin, 0);
     const previousTrayX = this.trayX;
-    this.shopX = SHOP.x - margin;
     this.binderX = BINDER.x + margin;
     this.trayX = TRAY.x + margin;
-    this.title.x = 42 - margin;
     this.cashLabel.x = WIDTH - 42 + margin;
     this.muteLabel.x = this.cashLabel.x;
-    this.shopPack.x = this.shopX - 14;
-    this.backPack.x = this.shopX + 27;
-    this.shopRack.x = this.shopX;
-    this.shopTitle.x = this.shopX;
-    this.shopStock.x = this.shopX;
-    this.priceLabel.x = this.shopX;
     this.binder.x = this.binderX;
     this.binderLabel.x = this.binderX;
     this.sellTray.x = this.trayX;
     this.trayLabel.x = this.trayX;
+    this.book.layout({ left: -margin + width * 0.25, right: -margin + width });
     for (const card of this.soldCards) card.x += this.trayX - previousTrayX;
+    this.layoutControls();
+  }
+
+  layoutControls() {
+    const bounds = this.game.canvas.getBoundingClientRect();
+    const desk = DESK.getBoundingClientRect();
+    if (!bounds.width) return;
+    const scale = bounds.height / HEIGHT;
+    const x = bounds.left - desk.left;
+    const y = bounds.top - desk.top;
+    STORE.style.left = x + 'px';
+    STORE.style.top = y + 'px';
+    STORE.style.width = bounds.width * 0.25 + 'px';
+    STORE.style.height = bounds.height + 'px';
+    STORE.style.setProperty('--ui', scale + 'px');
+    STORE.hidden = false;
+    CHECKOUT.style.setProperty('--ui', scale + 'px');
+    CHECKOUT.style.width = 172 * scale + 'px';
+    CHECKOUT.style.left = x + (this.trayX - this.cameras.main.scrollX - 86) * scale + 'px';
+    CHECKOUT.style.top = y + 542 * scale + 'px';
   }
 
   label(x, y, value, size, color) {
@@ -139,14 +165,33 @@ class CollectorDesk extends Phaser.Scene {
 
   hint(visible, spoken = visible) {
     this.hintText.setText(visible);
-    STATUS.textContent = spoken;
+    this.announce(spoken);
+  }
+
+  announce(message) {
+    STATUS.textContent = message;
+  }
+
+  statusText() {
+    return STATUS.textContent;
+  }
+
+  updateControls() {
+    BUY.disabled = this.phase !== 'shop' || this.book.active || Boolean(this.checkingOut);
+    CHECKOUT.hidden = this.book.active;
+    this.hintText.setVisible(!this.book.active);
+    CHECKOUT.disabled = this.book.active || this.checkingOut || !this.ledger.pending.length;
+    SHOP_PRICE.textContent = money(this.ledger.credits < PRICE ? 0 : PRICE);
   }
 
   save() {
-    this.cashLabel.setText('WALLET ' + money(this.ledger.credits));
-    this.binderLabel.setText('BINDER  ' + this.ledger.kept);
+    if (!this.checkingOut) this.cashLabel.setText('WALLET ' + money(this.ledger.credits));
+    this.binderLabel.setText('BINDER  ' + this.ledger.collection.length + '/' + CARD_IDS.size);
+    const pending = this.ledger.pending;
+    this.trayLabel.setText(pending.length + (pending.length === 1 ? ' CARD' : ' CARDS') + '  ·  ' +
+      money(pending.reduce((sum, card) => sum + card.value, 0)));
     this.muteLabel.setText(this.ledger.muted ? 'SOUND OFF' : 'SOUND ON');
-    this.priceLabel.setText(this.ledger.credits < PRICE ? '$0 / PACK' : money(PRICE) + ' / PACK');
+    this.updateControls();
     try {
       localStorage.setItem('rip-it-desk', JSON.stringify(this.ledger));
     } catch {
@@ -159,16 +204,21 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   buy() {
-    if (this.phase !== 'shop') return;
+    if (BUY.disabled) return;
     this.phase = 'arriving';
-    this.shopPack.setVisible(false);
     if (this.ledger.credits >= PRICE) this.ledger.credits -= PRICE;
     this.save();
     this.hint('STARTER PACK', 'Pack purchased.');
     this.play('slide', 0.64);
 
-    this.pack = this.add.image(this.shopPack.x, this.shopPack.y, 'pack')
-      .setScale(1.37).setAngle(-11).setDepth(11);
+    const picture = PRODUCT.getBoundingClientRect();
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const x = (picture.left + picture.width / 2 - canvas.left) * HEIGHT / canvas.height +
+      this.cameras.main.scrollX;
+    const shelf = PRODUCT.closest('.products').getBoundingClientRect();
+    const productY = clamp(picture.top + picture.height / 2, shelf.top + 18, shelf.bottom - 18);
+    const y = (productY - canvas.top) * HEIGHT / canvas.height;
+    this.pack = this.add.image(x, y, 'pack').setScale(1.15).setAngle(-11).setDepth(11);
     this.makeShadow(this.pack);
     this.tweens.add({
       targets: this.pack, x: WORK.x, y: WORK.y, angle: 0,
@@ -216,7 +266,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   press(pointer) {
-    if (this.gesture) return;
+    if (this.gesture || this.book.active) return;
     const x = pointer.x + this.cameras.main.scrollX;
     if (this.phase === 'sealed') {
       const dx = x - this.pack.x;
@@ -517,8 +567,8 @@ class CollectorDesk extends Phaser.Scene {
   readyCard() {
     const entry = this.cards[0].entry;
     this.phase = 'sorting';
-    this.hint('‹ KEEP   ·   SELL ›  +' + money(entry.value),
-      entry.name + '. Swipe left to keep or right to sell for ' + money(entry.value) + '.');
+    this.hint('‹ KEEP   ·   TRAY ›  ' + money(entry.value),
+      entry.name + '. Swipe left to keep or right to queue for ' + money(entry.value) + '.');
   }
 
   returnCard() {
@@ -552,12 +602,51 @@ class CollectorDesk extends Phaser.Scene {
     }
   }
 
-  leaveCardInTray(art) {
-    if (this.soldCards.length === 3) this.soldCards.shift().destroy();
-    const card = this.add.image(this.trayX + Phaser.Math.Between(-30, 31),
-      TRAY.y + Phaser.Math.Between(-12, 12), art)
-      .setDisplaySize(42, 42 * 502 / 374).setAngle(Phaser.Math.Between(-31, 30));
-    this.soldCards.push(card);
+  renderTray() {
+    for (const card of this.soldCards) card.destroy();
+    this.soldCards = this.ledger.pending.slice(-18).map((entry, index) => {
+      const x = this.trayX + ((index * 27 + 24) % 96) - 48;
+      const y = TRAY.y + ((index * 17) % 41) - 20;
+      return this.add.image(x, y, entry.art).setDisplaySize(48, 48 * 502 / 374)
+        .setAngle(((index * 29 + 17) % 47) - 23);
+    });
+  }
+
+  checkout() {
+    if (CHECKOUT.disabled || this.gesture || !this.ledger.pending.length) return;
+    this.checkingOut = true;
+    const before = this.ledger.credits;
+    const amount = this.ledger.pending.reduce((sum, card) => sum + card.value, 0);
+
+    // Commit the whole transaction before any animation, with one storage write.
+    this.ledger.pending = [];
+    this.ledger.credits += amount;
+    this.save();
+    const flying = this.soldCards;
+    this.soldCards = [];
+    this.play('register', 0.90);
+    this.time.delayedCall(150, () => this.play('sell', 0.23));
+    this.announce('Checked out ' + money(amount) + '.');
+    flying.forEach((card, i) => this.tweens.add({
+      targets: card, y: card.y - 48, angle: card.angle + 14, scale: 0.02, alpha: 0,
+      delay: i * 16, duration: 240, ease: 'Quad.In', onComplete: () => card.destroy(),
+    }));
+    const payout = this.label(this.trayX, TRAY.y - 12, '+' + money(amount), 23, '#baf58c')
+      .setOrigin(0.5).setDepth(40);
+    this.tweens.add({
+      targets: payout, y: payout.y - 100, alpha: 0, duration: 880,
+      ease: 'Cubic.Out', onComplete: () => payout.destroy(),
+    });
+    this.sparkles(this.trayX, TRAY.y, 13);
+    this.tweens.addCounter({
+      from: before, to: before + amount, duration: 570, ease: 'Cubic.Out',
+      onUpdate: tween => this.cashLabel.setText('WALLET ' + money(Math.round(tween.getValue()))),
+      onComplete: () => {
+        this.checkingOut = false;
+        this.cashLabel.setText('WALLET ' + money(this.ledger.credits));
+        this.updateControls();
+      },
+    });
   }
 
   flyCard(card, selling) {
@@ -578,19 +667,20 @@ class CollectorDesk extends Phaser.Scene {
           card.dropShadow.destroy();
           card.destroy();
           if (selling) {
-            this.ledger.credits += card.entry.value;
-            this.leaveCardInTray(card.entry.art);
+            this.ledger.pending.push({ art: card.entry.art, value: card.entry.value });
+            this.renderTray();
           } else {
             this.ledger.kept++;
+            if (!this.ledger.collection.includes(card.entry.art)) this.ledger.collection.push(card.entry.art);
           }
           this.save();
-          this.play(selling ? 'sell' : 'place', 0.81);
+          this.play('place', selling ? 0.66 : 0.81);
           this.sparkles(target.x, target.y, selling ? 9 : 5);
           if (this.cards.length) this.settleStack();
           else {
             this.phase = 'shop';
-            this.shopPack.setVisible(true);
-            this.hint('PACK SORTED  ·  TAP FOR ANOTHER', 'Pack sorted. Tap the shop pack to open another.');
+            this.updateControls();
+            this.hint('PACK SORTED', 'Pack sorted. Buy another pack or open the binder.');
           }
         },
       }),
