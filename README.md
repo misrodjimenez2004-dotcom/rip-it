@@ -13,7 +13,7 @@ npm run dev
 
 The dev server listens on port 3000. Play in landscape with touch or a mouse.
 Tap a pack in the shop, drag across its top seam from either end, then swipe
-the cards left to keep them or right to sell them. Credits, the binder count,
+the cards left to keep them or right to sell them. Dollars, the binder count,
 and the sound preference are saved in the current browser.
 
 Run `npm run build` for a production build and `npm run preview` to serve it

@@ -4,19 +4,30 @@ const WIDTH = 960;
 const HEIGHT = 600;
 const WORK = { x: 475, y: 307 };
 const PACK = { w: 161, h: 242 };
-const CARD = { w: 178, h: 242 };
+const CARD = { w: 196, h: 196 * 502 / 374 };
 const SEAM = -88;
 const PRICE = 30;
-const SHOP = { x: 108, y: 334 };
-const BINDER = { x: 838, y: 164 };
-const BASKET = { x: 812, y: 415 };
+const SHOP = { x: 159, y: 318 };
+const BINDER = { x: 803, y: 210 };
+const TRAY = { x: 803, y: 434 };
 const EDITION = [
-  { art: 'moth', name: 'VELVET MOTH', rarity: 'COMMON', value: 12, ink: '#ed997a' },
-  { art: 'owl', name: 'MOON OWL', rarity: 'RARE', value: 22, ink: '#bea5ef' },
-  { art: 'stag', name: 'EMBER STAG', rarity: 'UNCOMMON', value: 16, ink: '#efd086' },
+  { art: 'pigeon', name: 'Blue-Eyed White Pigeon' },
+  { art: 'exhaustia', name: 'Exhaustia' },
+  { art: 'hairball', name: 'Hairball' },
+  { art: 'janitor', name: 'Celtic Janitor' },
+  { art: 'wizard', name: 'Part-Time Wizard' },
+  { art: 'lizard', name: 'Red-Eyed Black Lizard' },
+  { art: 'jar', name: 'Jar of Debt' },
+  { art: 'tinzo', name: 'Tinzo' },
 ];
+const PACK_VALUES = [12, 22, 16];
 const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell'];
 const STATUS = document.querySelector('#status');
+const DESK = document.querySelector('#desk');
+const dollars = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', maximumFractionDigits: 0,
+});
+const money = value => dollars.format(value);
 const clamp = Phaser.Math.Clamp;
 
 function savedDesk() {
@@ -32,9 +43,10 @@ function savedDesk() {
 
 class CollectorDesk extends Phaser.Scene {
   preload() {
-    for (const key of ['desk', 'pack', 'moth', 'owl', 'stag']) {
+    for (const key of ['desk', 'pack', 'binder', 'shop', 'tray']) {
       this.load.image(key, '/art/' + key + '.png');
     }
+    for (const { art } of EDITION) this.load.image(art, '/art/cards/' + art + '.png');
     for (const key of CUES) this.load.audio(key, '/audio/' + key + '.mp3');
   }
 
@@ -44,23 +56,26 @@ class CollectorDesk extends Phaser.Scene {
     this.sound.mute = Boolean(this.ledger.muted);
     this.cards = [];
     this.soldCards = [];
-    this.add.image(0, 0, 'desk').setOrigin(0).setDisplaySize(WIDTH, HEIGHT);
+    this.nextCard = 0;
+    this.add.image(WIDTH / 2, HEIGHT / 2, 'desk').setDisplaySize(1600, HEIGHT);
+    this.title = this.label(0, 34, 'RIP IT', 32, '#fff0ce');
 
-    this.label(WORK.x, 36, 'RIP IT', 32, '#ffe5a7').setOrigin(0.5, 0);
-    this.label(WORK.x, 80, 'THE COLLECTOR\'S DESK', 8, '#f3cb96').setOrigin(0.5, 0);
+    this.shopRack = this.add.image(0, SHOP.y, 'shop').setScale(2);
+    this.shopTitle = this.label(0, 153, 'PACK SHOP', 17, '#fff1d8').setOrigin(0.5);
+    this.shopStock = this.label(0, 464, 'STARTER PACK', 14, '#fff1d8').setOrigin(0.5);
+    this.priceLabel = this.label(0, 412, '', 15, '#503951').setOrigin(0.5).setShadow(0, 0);
+    this.backPack = this.add.image(0, SHOP.y - 9, 'pack')
+      .setScale(1.28).setAngle(11).setDepth(0.5);
+    this.shopPack = this.add.image(0, SHOP.y - 4, 'pack')
+      .setScale(1.37).setAngle(-8).setDepth(1);
+    for (const pack of [this.shopPack, this.backPack]) {
+      pack.setInteractive({ useHandCursor: true });
+      pack.on('pointerdown', () => this.buy());
+    }
 
-    this.shopPack = this.add.image(SHOP.x, SHOP.y, 'pack').setDisplaySize(108, 159).setAngle(-9);
-    this.add.image(SHOP.x + 24, SHOP.y - 6, 'pack')
-      .setDisplaySize(107, 158).setAngle(9).setDepth(0.5);
-    // The second pack sits behind the selectable pack, above the desk.
-    this.shopPack.setDepth(1).setInteractive({ useHandCursor: true });
-    this.shopPack.on('pointerdown', () => this.buy());
-    this.label(SHOP.x, SHOP.y - 108, 'PACK SHOP', 11, '#ffdda0').setOrigin(0.5);
-    this.priceLabel = this.label(SHOP.x, 482, '', 7, '#ffedc0').setOrigin(0.5);
-
-    this.creditLabel = this.label(921, 17, '', 11, '#ffe0a2').setOrigin(1, 0);
-    this.muteLabel = this.label(921, 564, '', 9, '#edc9a0').setOrigin(1, 0);
-    this.muteLabel.setPadding(13, 12, 0, 12).setInteractive({ useHandCursor: true });
+    this.cashLabel = this.label(0, 36, '', 18, '#fff0ce').setOrigin(1, 0);
+    this.muteLabel = this.label(0, 60, '', 13, '#f7e6d5').setOrigin(1, 0);
+    this.muteLabel.setPadding(15, 18, 0, 18).setInteractive({ useHandCursor: true });
     this.muteLabel.on('pointerdown', () => {
       this.ledger.muted = !this.ledger.muted;
       this.sound.mute = this.ledger.muted;
@@ -68,9 +83,13 @@ class CollectorDesk extends Phaser.Scene {
       if (!this.ledger.muted) this.play('place', 0.38);
     });
 
-    this.binderLabel = this.label(BINDER.x, 293, '', 9, '#f2cde6').setOrigin(0.5);
-    this.label(BASKET.x, 547, 'SELLING BASKET', 9, '#ffe0a2').setOrigin(0.5);
-    this.hintText = this.label(WORK.x, 541, '', 11, '#ffdfaa').setOrigin(0.5).setDepth(30);
+    this.binder = this.add.image(0, BINDER.y, 'binder').setScale(2);
+    this.binderLabel = this.label(0, 339, '', 14, '#fff0e7').setOrigin(0.5);
+    this.sellTray = this.add.image(0, TRAY.y + 20, 'tray').setScale(2);
+    this.trayLabel = this.label(0, 556, 'SELL TRAY', 16, '#e3fff5').setOrigin(0.5);
+    this.hintText = this.label(WORK.x, 540, '', 15, '#fff0ce').setOrigin(0.5).setDepth(30);
+    this.layoutDesk(this.scale.gameSize);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.layoutDesk, this);
     this.hint('TAP A PACK TO BEGIN', 'Tap a pack to begin.');
     this.save();
 
@@ -81,7 +100,33 @@ class CollectorDesk extends Phaser.Scene {
     this.game.events.on(Phaser.Core.Events.BLUR, this.cancel, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.BLUR, this.cancel, this);
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.layoutDesk, this);
     });
+  }
+
+  layoutDesk({ width }) {
+    this.cancel();
+    const margin = (width - WIDTH) / 2;
+    const camera = this.cameras.main;
+    camera.setScroll(-margin, 0);
+    const previousTrayX = this.trayX;
+    this.shopX = SHOP.x - margin;
+    this.binderX = BINDER.x + margin;
+    this.trayX = TRAY.x + margin;
+    this.title.x = 42 - margin;
+    this.cashLabel.x = WIDTH - 42 + margin;
+    this.muteLabel.x = this.cashLabel.x;
+    this.shopPack.x = this.shopX - 14;
+    this.backPack.x = this.shopX + 27;
+    this.shopRack.x = this.shopX;
+    this.shopTitle.x = this.shopX;
+    this.shopStock.x = this.shopX;
+    this.priceLabel.x = this.shopX;
+    this.binder.x = this.binderX;
+    this.binderLabel.x = this.binderX;
+    this.sellTray.x = this.trayX;
+    this.trayLabel.x = this.trayX;
+    for (const card of this.soldCards) card.x += this.trayX - previousTrayX;
   }
 
   label(x, y, value, size, color) {
@@ -98,10 +143,10 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   save() {
-    this.creditLabel.setText(this.ledger.credits + ' CREDITS');
+    this.cashLabel.setText('WALLET ' + money(this.ledger.credits));
     this.binderLabel.setText('BINDER  ' + this.ledger.kept);
     this.muteLabel.setText(this.ledger.muted ? 'SOUND OFF' : 'SOUND ON');
-    this.priceLabel.setText(this.ledger.credits < PRICE ? 'HOUSE PACK' : PRICE + ' CREDITS');
+    this.priceLabel.setText(this.ledger.credits < PRICE ? '$0 / PACK' : money(PRICE) + ' / PACK');
     try {
       localStorage.setItem('rip-it-desk', JSON.stringify(this.ledger));
     } catch {
@@ -119,11 +164,11 @@ class CollectorDesk extends Phaser.Scene {
     this.shopPack.setVisible(false);
     if (this.ledger.credits >= PRICE) this.ledger.credits -= PRICE;
     this.save();
-    this.hint('NIGHT MARKET', 'Pack purchased.');
+    this.hint('STARTER PACK', 'Pack purchased.');
     this.play('slide', 0.64);
 
-    this.pack = this.add.image(SHOP.x, SHOP.y, 'pack')
-      .setDisplaySize(108, 159).setAngle(-11).setDepth(11);
+    this.pack = this.add.image(this.shopPack.x, this.shopPack.y, 'pack')
+      .setScale(1.37).setAngle(-11).setDepth(11);
     this.makeShadow(this.pack);
     this.tweens.add({
       targets: this.pack, x: WORK.x, y: WORK.y, angle: 0,
@@ -172,24 +217,25 @@ class CollectorDesk extends Phaser.Scene {
 
   press(pointer) {
     if (this.gesture) return;
+    const x = pointer.x + this.cameras.main.scrollX;
     if (this.phase === 'sealed') {
-      const dx = pointer.x - this.pack.x;
+      const dx = x - this.pack.x;
       const dy = pointer.y - this.pack.y;
       if (Math.abs(dy - SEAM) <= 27 && Math.abs(dx) >= 43 && Math.abs(dx) <= 108) {
         this.startTear(pointer, dx < 0 ? 1 : -1);
       } else if (Math.abs(dx) <= PACK.w / 2 && Math.abs(dy) <= PACK.h / 2) {
         this.clearGuide();
         this.play('crinkle', 0.38);
-        this.gesture = { type: 'pack', id: pointer.id, x: pointer.x, y: pointer.y, lastSound: this.time.now };
+        this.gesture = { type: 'pack', id: pointer.id, x: x, y: pointer.y, lastSound: this.time.now };
       }
       return;
     }
 
     const card = this.cards[0];
     if (this.phase !== 'sorting' || !card ||
-        Math.abs(pointer.x - WORK.x) > CARD.w / 2 + 8 ||
+        Math.abs(x - WORK.x) > CARD.w / 2 + 8 ||
         Math.abs(pointer.y - WORK.y) > CARD.h / 2 + 8) return;
-    this.gesture = { type: 'card', id: pointer.id, x: pointer.x, y: pointer.y };
+    this.gesture = { type: 'card', id: pointer.id, x: x, y: pointer.y };
     this.play('slide', 0.34);
     card.setDepth(26);
     card.dropShadow.setDepth(25.9).setVisible(true);
@@ -203,7 +249,8 @@ class CollectorDesk extends Phaser.Scene {
       return;
     }
 
-    const dx = pointer.x - gesture.x;
+    const x = pointer.x + this.cameras.main.scrollX;
+    const dx = x - gesture.x;
     const dy = pointer.y - gesture.y;
     if (gesture.type === 'pack') {
       this.pack.setPosition(WORK.x + clamp(dx, -185, 185), WORK.y + clamp(dy, -91, 91));
@@ -236,7 +283,7 @@ class CollectorDesk extends Phaser.Scene {
     if (gesture.type === 'pack') {
       this.returnPack();
     } else {
-      const dx = pointer.x - gesture.x;
+      const dx = pointer.x + this.cameras.main.scrollX - gesture.x;
       if (Math.abs(dx) >= 97) this.sort(dx > 0);
       else this.returnCard();
     }
@@ -287,7 +334,8 @@ class CollectorDesk extends Phaser.Scene {
 
   traceTear(pointer) {
     const g = this.gesture;
-    const progress = clamp((pointer.x - g.start) * g.direction, 0, PACK.w);
+    const x = pointer.x + this.cameras.main.scrollX;
+    const progress = clamp((x - g.start) * g.direction, 0, PACK.w);
     const bandY = WORK.y + SEAM;
     if (progress < g.reached || Math.abs(pointer.y - bandY) > 58) return;
     while (g.reached + 5 <= progress) {
@@ -362,7 +410,7 @@ class CollectorDesk extends Phaser.Scene {
     this.phase = 'opening';
     const direction = this.gesture.direction;
     this.gesture = null;
-    this.hint('NIGHT MARKET', 'Wrapper opened. The cards are sliding out.');
+    this.hint('STARTER PACK', 'Wrapper opened. The cards are sliding out.');
     this.play('tear', 0.85);
 
     // Rasterize both irregular halves once so they can rotate independently.
@@ -386,7 +434,11 @@ class CollectorDesk extends Phaser.Scene {
       }),
     });
 
-    this.cards = EDITION.map((entry, i) => this.makeCard(entry, i));
+    this.cards = PACK_VALUES.map((value, i) => {
+      const entry = EDITION[this.nextCard];
+      this.nextCard = (this.nextCard + 1) % EDITION.length;
+      return this.makeCard({ ...entry, value }, i);
+    });
     this.time.delayedCall(155, () => {
       this.play('slide', 0.79);
       this.cards.forEach((card, i) => this.tweens.add({
@@ -437,9 +489,7 @@ class CollectorDesk extends Phaser.Scene {
 
   makeCard(entry, index) {
     const face = this.add.image(0, 0, entry.art).setDisplaySize(CARD.w, CARD.h);
-    const name = this.label(0, 75, entry.name, 10, '#fff1d0').setOrigin(0.5);
-    const rarity = this.label(0, 94, entry.rarity, 7, entry.ink).setOrigin(0.5);
-    const card = this.add.container(WORK.x, WORK.y + 42 + index * 3, [face, name, rarity])
+    const card = this.add.container(WORK.x, WORK.y + 42 + index * 3, [face])
       .setDepth(14 - index * 0.4);
     card.entry = entry;
     this.makeShadow(card);
@@ -467,8 +517,8 @@ class CollectorDesk extends Phaser.Scene {
   readyCard() {
     const entry = this.cards[0].entry;
     this.phase = 'sorting';
-    this.hint('‹ KEEP      ·      SELL ›  +' + entry.value,
-      entry.name + ', ' + entry.rarity + '. Swipe left to keep or right to sell for ' + entry.value + '.');
+    this.hint('‹ KEEP   ·   SELL ›  +' + money(entry.value),
+      entry.name + '. Swipe left to keep or right to sell for ' + money(entry.value) + '.');
   }
 
   returnCard() {
@@ -502,16 +552,16 @@ class CollectorDesk extends Phaser.Scene {
     }
   }
 
-  leaveCardInBasket(art) {
+  leaveCardInTray(art) {
     if (this.soldCards.length === 3) this.soldCards.shift().destroy();
-    const card = this.add.image(BASKET.x + Phaser.Math.Between(-30, 31),
-      BASKET.y + Phaser.Math.Between(-12, 12), art)
-      .setDisplaySize(42, 57).setAngle(Phaser.Math.Between(-31, 30)).setTint(0xb59175);
+    const card = this.add.image(this.trayX + Phaser.Math.Between(-30, 31),
+      TRAY.y + Phaser.Math.Between(-12, 12), art)
+      .setDisplaySize(42, 42 * 502 / 374).setAngle(Phaser.Math.Between(-31, 30));
     this.soldCards.push(card);
   }
 
   flyCard(card, selling) {
-    const target = selling ? BASKET : BINDER;
+    const target = selling ? { x: this.trayX, y: TRAY.y } : { x: this.binderX, y: BINDER.y };
     this.play('slide', 0.63);
     this.tweens.add({
       targets: card, x: selling ? target.x - 38 : 292, y: selling ? target.y - 118 : 151,
@@ -527,14 +577,19 @@ class CollectorDesk extends Phaser.Scene {
         onComplete: () => {
           card.dropShadow.destroy();
           card.destroy();
-          if (selling) this.ledger.credits += card.entry.value;
-          else this.ledger.kept++;
+          if (selling) {
+            this.ledger.credits += card.entry.value;
+            this.leaveCardInTray(card.entry.art);
+          } else {
+            this.ledger.kept++;
+          }
           this.save();
           this.play(selling ? 'sell' : 'place', 0.81);
           this.sparkles(target.x, target.y, selling ? 9 : 5);
           if (this.cards.length) this.settleStack();
           else {
             this.phase = 'shop';
+            this.shopPack.setVisible(true);
             this.hint('PACK SORTED  ·  TAP FOR ANOTHER', 'Pack sorted. Tap the shop pack to open another.');
           }
         },
@@ -543,15 +598,28 @@ class CollectorDesk extends Phaser.Scene {
   }
 }
 
+const viewportWidth = () => {
+  const { width, height } = DESK.getBoundingClientRect();
+  return clamp(Math.round(width * HEIGHT / Math.max(1, height)), 800, 1520);
+};
 await document.fonts.load('12px DeskPixel').catch(() => {});
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'desk',
-  width: WIDTH,
+  width: viewportWidth(),
   height: HEIGHT,
   backgroundColor: '#211219',
   pixelArt: true,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 2, touch: { capture: true } },
   scene: CollectorDesk,
+});
+
+game.events.once(Phaser.Core.Events.READY, () => {
+  const resize = new ResizeObserver(() => {
+    const width = viewportWidth();
+    if (game.scale.gameSize.width !== width) game.scale.setGameSize(width, HEIGHT);
+  });
+  resize.observe(DESK);
+  game.events.once(Phaser.Core.Events.DESTROY, () => resize.disconnect());
 });
