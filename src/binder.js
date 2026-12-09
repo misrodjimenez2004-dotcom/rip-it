@@ -1,3 +1,4 @@
+import { perspectiveCard } from './perspective-card.js';
 import { BinderFiling } from './binder-filing.js';
 import { CARD_WIDTH, createCardView } from './card-view.js';
 import { cardValue, conditionTier, money, variantsFor } from './cards.js';
@@ -65,6 +66,7 @@ export class CollectionBinder {
     scene.announce('Opening the collection binder.');
     this.shade = scene.add.rectangle(this.center, 300, this.desk.right - this.desk.left, 600, 0x342331, 0)
       .setDepth(49).setInteractive();
+    this.shade.on('pointerup', pointer => this.inspectAt(pointer));
     this.root = scene.add.container(this.center, position.y).setScale(position.scale).setDepth(52).setVisible(false);
     scene.binder.setVisible(false);
     scene.updateControls();
@@ -239,10 +241,6 @@ export class CollectionBinder {
     if (variants.length) {
       view = createCardView(scene, variants[0], SLOT_WIDTH);
       slot.add(view);
-      if (!this.filing) {
-        slot.setSize(103, 131).setInteractive({ useHandCursor: true });
-        slot.on('pointerup', () => this.inspect(entry, variants, slot, page.x, view));
-      }
       if (variants.length === 2) {
         const flag = scene.add.graphics();
         bevel(flag, 25, -61, 25, 18, 0x5e437a, 2);
@@ -264,7 +262,18 @@ export class CollectionBinder {
     plastic.fillStyle(0xffffff, 0.22).fillTriangle(26, -60, 46, -60, 46, -40);
     slot.add(plastic);
     page.add(slot);
-    this.slots.set(entry.art, { node: slot, plastic, view, record: variants[0], x: page.x + x, y, name: entry.name });
+    this.slots.set(entry.art, { node: slot, plastic, view, record: variants[0], entry, variants, pageX: page.x, x: page.x + x, y, name: entry.name });
+  }
+
+  inspectAt(pointer) {
+    if (this.filing || this.busy || this.inspected || !this.root) return;
+    const x = (pointer.x + this.scene.cameras.main.scrollX - this.root.x) / this.root.scaleX;
+    const y = (pointer.y - this.root.y) / this.root.scaleY;
+    for (const slot of this.slots.values()) {
+      if (!slot.view || Math.abs(x - slot.x) > 51 || Math.abs(y - slot.y) > 66) continue;
+      this.inspect(slot.entry, slot.variants, slot.node, slot.pageX, slot.view);
+      return;
+    }
   }
 
   foldCover(closing, done) {
@@ -338,14 +347,7 @@ export class CollectionBinder {
     const details = scene.add.container();
     overlay.add(details);
     this.inspected = { card, overlay, details, original, entry, variants, index: 0, x: card.x, y: card.y };
-    veil.on('pointermove', pointer => {
-      if (!this.inspected) return;
-      const card = this.inspected.card;
-      card.foilTilt = Math.max(-1, Math.min(1, (pointer.x + scene.cameras.main.scrollX - this.root.x) / 160));
-      card.foilLift = Math.max(-1.35, Math.min(1.35, (pointer.y - this.root.y) / 142));
-    });
-    veil.on('pointerup', () => this.returnCard());
-    this.button(overlay, 0, 250, 214, 'RETURN TO SLEEVE', () => this.returnCard());
+    this.button(overlay, 0, 250, 214, 'CLOSE INSPECTION', () => this.returnCard());
     this.navigation.setVisible(false);
     scene.play('sleeve', 0.82);
     scene.tweens.add({
@@ -354,8 +356,23 @@ export class CollectionBinder {
       onComplete: () => {
         this.busy = false;
         this.inspectDetails();
+        this.showPerspective();
       },
     });
+  }
+
+  showPerspective() {
+    const state = this.inspected;
+    state.card.setVisible(false);
+    state.disposePerspective = perspectiveCard(this.scene, state.variants[state.index],
+      () => this.root.x, () => this.root.y + 1, INSPECT_WIDTH);
+  }
+
+  hidePerspective() {
+    const state = this.inspected;
+    state.disposePerspective?.();
+    state.disposePerspective = null;
+    state.card.setVisible(true);
   }
 
   inspectDetails() {
@@ -380,6 +397,7 @@ export class CollectionBinder {
     this.busy = true;
     const scene = this.scene;
     const state = this.inspected;
+    this.hidePerspective();
     scene.play('sleeve', 0.65);
     scene.tweens.add({
       targets: state.card, scaleX: 0.25, duration: 115, ease: 'Sine.In',
@@ -392,7 +410,7 @@ export class CollectionBinder {
         this.inspectDetails();
         scene.tweens.add({
           targets: state.card, scaleX: INSPECT_WIDTH / CARD_WIDTH, duration: 150, ease: 'Sine.Out',
-          onComplete: () => { this.busy = false; },
+          onComplete: () => { this.busy = false; this.showPerspective(); },
         });
       },
     });
@@ -403,6 +421,7 @@ export class CollectionBinder {
     this.busy = true;
     const scene = this.scene;
     const { card, overlay, original, x, y } = this.inspected;
+    this.hidePerspective();
     scene.play('sleeve', 0.66, 0.94);
     scene.tweens.add({
       targets: card, x, y, scale: SLOT_WIDTH / CARD_WIDTH, duration: 290, ease: 'Sine.InOut',

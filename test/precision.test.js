@@ -70,5 +70,5 @@ test('older cards migrate and an unfinished pack preserves every generated card'
   assert.deepEqual(ledger.activePack.cards, [foil]);
   assert.deepEqual(readLedger(JSON.parse(JSON.stringify(ledger)), edition), ledger);
   assert.deepEqual(readLedger({ credits: 60, activePack: { cards: null } }, edition).activePack,
-    { cards: null });
+    { packId: 'starter', cards: null });
 });

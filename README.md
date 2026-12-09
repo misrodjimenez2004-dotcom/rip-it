@@ -20,7 +20,16 @@ each waiting card into the highlighted sleeve. Normal and foil copies share
 a slot. Replaced copies go to the tray, and inferior copies can be sent there
 with the filing screen's Send to Tray button.
 
-Each card independently has a 1% chance of foil. Checkout multiplies the base
+Starter and Collector packs share the same eight cards, with 1% and 4%
+independent foil chances, respectively. Hold a product for about half a second
+or tap Pack Info to check its odds. A discovery counts as soon as the top card
+is revealed, even if it is sold. Grab an inspected binder card to tilt it.
+
+Open Settings → Reset Progress and confirm to restore this browser's $90
+starting wallet and clear its collection, discoveries, packs and trays. The
+sound setting is kept.
+
+Checkout multiplies the base
 price by the condition and foil rates and rounds to the nearest cent. Your
 wallet, unfinished pack, filing stack, card conditions, collection, and tray survive a
 refresh. Older known cards and queued sales migrate to Near Mint, non-foil

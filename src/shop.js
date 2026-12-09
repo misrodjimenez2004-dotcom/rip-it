@@ -1,0 +1,133 @@
+import { PACKS, packOdds, packPrice } from './packs.js';
+import { money } from './cards.js';
+
+const COLORS = {
+  common: '#dad9d9', uncommon: '#8aca84', rare: '#79aef1', epic: '#bd89ee',
+  legendary: '#ffd368', mythic: '#eb777c', secret: 'linear-gradient(140deg,#ffafac,#a1f5d3,#b2a2ff)',
+};
+const percentage = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 6 });
+const shelf = document.querySelector('.products');
+const dialog = document.querySelector('#game-dialog');
+const title = dialog.querySelector('h2');
+const body = dialog.querySelector('.dialog-content');
+const dialogClose = dialog.querySelector('.dialog-close');
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(text, action) {
+  const control = element('button', text, 'game-button');
+  control.type = 'button';
+  control.addEventListener('click', action);
+  return control;
+}
+
+export function openPackInfo(pack, ledger) {
+  const odds = packOdds(pack);
+  const discovered = odds.filter(card => ledger.discovered.includes(card.art)).length;
+  title.textContent = pack.name;
+  body.replaceChildren(
+    element('p', money(packPrice(pack, ledger.wallet)) + '  ·  ' + pack.count + ' cards per pack', 'pack-metadata'),
+    element('p', 'Foil chance per card  ' + percentage.format(pack.foilChance)),
+    element('p', discovered + ' / ' + odds.length + ' discovered  ·  ' +
+      percentage.format(discovered / odds.length) + ' complete'),
+  );
+  const list = element('ul', '', 'odds-list');
+  list.setAttribute('aria-label', 'Per-card pull odds');
+  list.tabIndex = 0;
+  for (const card of odds) {
+    const row = element('li');
+    const known = ledger.discovered.includes(card.art);
+    const dot = element('span', '', 'rarity-dot');
+    dot.style.background = COLORS[card.rarity];
+    dot.title = card.rarity;
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', card.rarity);
+    const portrait = known ? element('img') : element('span', '?', 'mystery-thumb');
+    if (known) {
+      portrait.src = '/art/cards/' + card.art + '.png';
+      portrait.alt = '';
+    }
+    const name = element('span', known ? card.name : '???');
+    const chance = element('strong', percentage.format(card.probability));
+    row.append(dot, portrait, name, chance);
+    list.append(row);
+  }
+  body.append(element('h3', 'Per-card pull odds'), list);
+  showDialog();
+}
+
+function showDialog() {
+  if (!dialog.open) dialog.showModal();
+  dialogClose.focus();
+}
+
+export function bindShop(scene, signal) {
+  const controls = [];
+  for (const pack of Object.values(PACKS)) {
+    const product = element('article', '', 'product');
+    const display = element('div', '', 'product-art');
+    const art = element('img');
+    art.src = '/art/' + pack.texture + '.png';
+    art.alt = pack.name + ' wrapper';
+    art.draggable = false;
+    display.append(art);
+    const price = element('p', '', 'product-price');
+    let suppress = false;
+    const buy = button('BUY PACK', () => {
+      if (suppress || dialog.open) return;
+      scene.buy(pack, art);
+    });
+    buy.setAttribute('aria-label', 'Buy ' + pack.name);
+    if (pack.id === 'starter') buy.id = 'buy-pack';
+    else buy.id = 'buy-collector';
+    const info = button('PACK INFO', () => openPackInfo(pack, scene.ledger));
+    info.classList.add('pack-info-button');
+    info.setAttribute('aria-label', pack.name + ' information');
+    product.append(display, element('h2', pack.name), price, buy, info);
+    shelf.insertBefore(product, shelf.querySelector('.locked'));
+
+    let hold;
+    let timer;
+    const cancel = () => { clearTimeout(timer); hold = null; };
+    product.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || hold) return;
+      suppress = false;
+      hold = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        if (!hold) return;
+        hold = null;
+        suppress = true;
+        openPackInfo(pack, scene.ledger);
+      }, 450);
+    });
+    product.addEventListener('pointermove', event => {
+      if (hold?.id === event.pointerId &&
+        Math.hypot(hold.x - event.clientX, hold.y - event.clientY) > 11) cancel();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) product.addEventListener(type, cancel);
+    product.addEventListener('contextmenu', event => event.preventDefault());
+    signal.addEventListener('abort', () => { cancel(); product.remove(); }, { once: true });
+    controls.push({ pack, price, buy });
+  }
+
+  dialogClose.addEventListener('click', () => dialog.close(), { signal });
+  document.querySelector('#settings').addEventListener('click', () => {
+    title.textContent = 'Settings';
+    body.replaceChildren(button('RESET PROGRESS', () => {
+      title.textContent = 'Reset progress?';
+      body.replaceChildren(
+        element('p', 'This clears your wallet, collection, discoveries, and pending cards in this browser. Your sound setting will be kept.'),
+        button('CANCEL', () => dialog.close()),
+        button('YES, RESET PROGRESS', () => scene.resetOwnProgress()),
+      );
+      body.querySelector('button').focus();
+    }));
+    showDialog();
+  }, { signal });
+  return controls;
+}

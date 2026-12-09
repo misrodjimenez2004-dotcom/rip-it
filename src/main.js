@@ -1,8 +1,10 @@
+import { EDITION, PACKS, packOdds, packPrice, pullCard } from './packs.js';
+import { bindShop } from './shop.js';
 import Phaser from 'phaser';
 import { CollectionBinder } from './binder.js';
 import './store.css';
 import { CARD_WIDTH, CARD_HEIGHT, createCardView, drawFoil } from './card-view.js';
-import { PACK_VALUES, money, cardValue, conditionTier, generateCard, readLedger } from './cards.js';
+import { PACK_VALUES, money, cardValue, conditionTier, generateCard, readLedger, recordDiscovery, resetProgress } from './cards.js';
 import { sortingSwipe, trackCardDrag } from './card-gesture.js';
 import { RIP_TOLERANCE, ripColor, ripResult, scoreRip } from './rip.js';
 
@@ -12,30 +14,16 @@ const WORK = { x: 475, y: 307 };
 const PACK = { w: 161, h: 242 };
 const CARD = { w: CARD_WIDTH, h: CARD_HEIGHT };
 const SEAM = -88;
-const PRICE = 3000;
 const RIP = { left: WORK.x - PACK.w / 2, right: WORK.x + PACK.w / 2, y: WORK.y + SEAM };
 const BINDER = { x: 803, y: 188 };
 const TRAY = { x: 803, y: 425 };
-const EDITION = [
-  { art: 'pigeon', name: 'Blue-Eyed White Pigeon' },
-  { art: 'exhaustia', name: 'Exhaustia' },
-  { art: 'hairball', name: 'Hairball' },
-  { art: 'janitor', name: 'Celtic Janitor' },
-  { art: 'wizard', name: 'Part-Time Wizard' },
-  { art: 'lizard', name: 'Red-Eyed Black Lizard' },
-  { art: 'jar', name: 'Jar of Debt' },
-  { art: 'tinzo', name: 'Tinzo' },
-];
 const SETS = [{ name: 'Starter Set', cards: EDITION }];
 const CARD_IDS = new Set(SETS.flatMap(set => set.cards.map(card => card.art)));
 const CARD_NAMES = new Map(EDITION.map(card => [card.art, card.name]));
-const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil'];
+const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil', 'discovery'];
 const STATUS = document.querySelector('#status');
 const DESK = document.querySelector('#desk');
 const STORE = document.querySelector('#store');
-const BUY = document.querySelector('#buy-pack');
-const SHOP_PRICE = document.querySelector('#shop-price');
-const PRODUCT = STORE.querySelector('.product img');
 const CHECKOUT = document.querySelector('#checkout');
 const clamp = Phaser.Math.Clamp;
 
@@ -49,7 +37,7 @@ function savedDesk() {
 
 class CollectorDesk extends Phaser.Scene {
   preload() {
-    for (const key of ['desk', 'pack', 'binder', 'tray']) {
+    for (const key of ['desk', 'binder', 'tray', ...Object.values(PACKS).map(pack => pack.texture)]) {
       this.load.image(key, '/art/' + key + '.png');
     }
     for (const art of CARD_IDS) this.load.image(art, '/art/cards/' + art + '.png');
@@ -68,7 +56,7 @@ class CollectorDesk extends Phaser.Scene {
     this.add.image(WIDTH / 2, HEIGHT / 2, 'desk').setDisplaySize(1600, HEIGHT);
     this.book = new CollectionBinder(this, SETS);
     const controls = new AbortController();
-    BUY.addEventListener('click', () => this.buy(), { signal: controls.signal });
+    this.shopControls = bindShop(this, controls.signal);
     CHECKOUT.addEventListener('click', () => this.checkout(), { signal: controls.signal });
 
     this.cashLabel = this.label(0, 24, '', 18, '#fff0ce').setOrigin(1, 0);
@@ -95,6 +83,12 @@ class CollectorDesk extends Phaser.Scene {
     this.game.canvas.addEventListener('touchcancel', () => this.cancel(), {
       capture: true, signal: controls.signal,
     });
+    const cancelOutsideCanvas = event => {
+      if (event.target !== this.game.canvas) this.cancel();
+    };
+    for (const event of ['mouseup', 'touchend', 'touchcancel']) {
+      window.addEventListener(event, cancelOutsideCanvas, { signal: controls.signal });
+    }
     this.renderTray();
     this.renderCoverStack();
     this.restorePack();
@@ -200,7 +194,7 @@ class CollectorDesk extends Phaser.Scene {
       this.settleStack();
       return;
     }
-    this.pack = this.add.image(WORK.x, WORK.y, 'pack').setDisplaySize(PACK.w, PACK.h).setDepth(11);
+    this.pack = this.add.image(WORK.x, WORK.y, PACKS[pack.packId].texture).setDisplaySize(PACK.w, PACK.h).setDepth(11);
     this.makeShadow(this.pack);
     this.readyPack();
   }
@@ -217,13 +211,17 @@ class CollectorDesk extends Phaser.Scene {
 
   updateControls() {
     const modal = this.book.active || Boolean(this.deskInspection);
-    BUY.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut) || this.ledger.filing.length > 0;
+    for (const { pack, price, buy } of this.shopControls) {
+      const cost = packPrice(pack, this.ledger.wallet);
+      price.textContent = money(cost);
+      buy.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
+        this.ledger.filing.length > 0 || cost > this.ledger.wallet;
+    }
     CHECKOUT.hidden = modal;
     this.hintText.setVisible(!modal);
     this.conditionLabel?.setVisible(!modal);
     this.waitingLabel.setVisible(!this.book.active && this.ledger.filing.length > 0);
     CHECKOUT.disabled = modal || this.checkingOut || !this.ledger.pending.length;
-    SHOP_PRICE.textContent = money(this.ledger.wallet < PRICE ? 0 : PRICE);
   }
 
   save() {
@@ -246,23 +244,31 @@ class CollectorDesk extends Phaser.Scene {
     if (!this.ledger.muted && this.cache.audio.exists(key)) this.sound.play(key, { volume, rate });
   }
 
-  buy() {
-    if (BUY.disabled) return;
-    this.phase = 'arriving';
-    if (this.ledger.wallet >= PRICE) this.ledger.wallet -= PRICE;
-    this.ledger.activePack = { cards: null };
+  resetOwnProgress() {
+    this.scene.pause();
+    this.ledger = resetProgress(this.ledger);
     this.save();
-    this.hint('STARTER PACK', 'Pack purchased.');
+    window.location.reload();
+  }
+
+  buy(pack, productImage) {
+    const control = this.shopControls.find(item => item.pack === pack);
+    if (!control || control.buy.disabled) return;
+    this.phase = 'arriving';
+    this.ledger.wallet -= packPrice(pack, this.ledger.wallet);
+    this.ledger.activePack = { packId: pack.id, cards: null };
+    this.save();
+    this.hint(pack.name.toUpperCase(), pack.name + ' purchased.');
     this.play('slide', 0.64);
 
-    const picture = PRODUCT.getBoundingClientRect();
+    const picture = productImage.getBoundingClientRect();
     const canvas = this.game.canvas.getBoundingClientRect();
     const x = (picture.left + picture.width / 2 - canvas.left) * HEIGHT / canvas.height +
       this.cameras.main.scrollX;
-    const shelf = PRODUCT.closest('.products').getBoundingClientRect();
+    const shelf = productImage.closest('.products').getBoundingClientRect();
     const productY = clamp(picture.top + picture.height / 2, shelf.top + 18, shelf.bottom - 18);
     const y = (productY - canvas.top) * HEIGHT / canvas.height;
-    this.pack = this.add.image(x, y, 'pack').setScale(1.15).setAngle(-11).setDepth(11);
+    this.pack = this.add.image(x, y, pack.texture).setScale(1.15).setAngle(-11).setDepth(11);
     this.makeShadow(this.pack);
     this.tweens.add({
       targets: this.pack, x: WORK.x, y: WORK.y, angle: 0,
@@ -288,6 +294,7 @@ class CollectorDesk extends Phaser.Scene {
     const sy = object.entry ? object.scaleY : 1;
     shadow.setPosition(object.x + 10 * sx, object.y + 13 * sy).setAngle(object.angle);
     if (object.entry) shadow.setDisplaySize(151 * sx, 216 * sy);
+    this.positionBadge(object);
   }
 
   addTearGuide() {
@@ -436,7 +443,7 @@ class CollectorDesk extends Phaser.Scene {
     this.baseShape = this.make.graphics({ add: false });
     this.topMask = this.topShape.createGeometryMask();
     this.baseMask = this.baseShape.createGeometryMask();
-    this.flap = this.add.image(WORK.x, WORK.y, 'pack')
+    this.flap = this.add.image(WORK.x, WORK.y, this.pack.texture.key)
       .setDisplaySize(PACK.w, PACK.h).setDepth(13).setMask(this.topMask);
     this.pack.setMask(this.baseMask);
     this.tearLine = this.add.graphics().setDepth(16);
@@ -529,9 +536,10 @@ class CollectorDesk extends Phaser.Scene {
     this.phase = 'opening';
     const direction = 1;
     this.gesture = null;
+    const pack = PACKS[this.ledger.activePack.packId];
     const result = ripResult(quality);
     const message = result.title + '  ' + quality + '%';
-    this.hint('STARTER PACK', message + '. The cards are sliding out.');
+    this.hint(pack.name.toUpperCase(), message + '. The cards are sliding out.');
     this.play('tear', 0.85);
     this.floatLabel(WORK.x, WORK.y - 184, message, result.color, 1480);
     if (quality >= 80) this.time.delayedCall(145, () => this.play('place', 0.30, 1.35));
@@ -557,11 +565,10 @@ class CollectorDesk extends Phaser.Scene {
       }),
     });
 
-    this.ledger.activePack.cards = PACK_VALUES.map(baseValue => {
-      const { art } = EDITION[this.ledger.nextCard];
-      this.ledger.nextCard = (this.ledger.nextCard + 1) % EDITION.length;
-      return generateCard(art, baseValue, quality, this.ledger.nextId++);
-    });
+    const odds = packOdds(pack);
+    this.ledger.activePack.cards = Array.from({ length: pack.count }, (_, index) =>
+      generateCard(pullCard(odds).art, PACK_VALUES[index % PACK_VALUES.length], quality,
+        this.ledger.nextId++, Math.random, pack.foilChance));
     this.save();
     this.cards = this.ledger.activePack.cards.map((entry, i) => this.makeCard(entry, i));
     this.time.delayedCall(155, () => {
@@ -589,7 +596,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   cutFoil(points) {
-    const source = this.textures.get('pack').getSourceImage();
+    const source = this.pack.texture.getSourceImage();
     const width = source.width;
     const height = source.height;
     const line = [...points].sort((a, b) => a.x - b.x).map(({ x, y }) => ({
@@ -651,14 +658,51 @@ class CollectorDesk extends Phaser.Scene {
     this.conditionLabel?.destroy();
     this.conditionLabel = this.label(WORK.x, 522, tier.name.toUpperCase() + (entry.foil ? '  /  FOIL' : ''),
       11, tier.color).setOrigin(0.5).setDepth(30);
+    const discovered = recordDiscovery(this.ledger, entry);
+    if (discovered) {
+      this.save();
+      this.play('discovery', 0.76);
+      this.announce((entry.discovery === 'foil' ? 'New foil! ' : 'New! ') + this.statusText());
+    }
+    if (entry.discovery && !card.discoveryBadge) this.makeDiscoveryBadge(card);
     if (entry.foil && !this.foilReveals.has(entry.id)) {
       this.foilReveals.add(entry.id);
-      this.play('foil', 0.82);
-      this.floatLabel(WORK.x, WORK.y - 149, 'HOLOGRAPHIC FOIL', '#ffe5ac', 1000);
-      this.sparkles(WORK.x, WORK.y - 98, 18);
-      card.revealTween = this.tweens.add({ targets: card, scale: 1.06, duration: 130, yoyo: true,
+      this.play('foil', 0.64);
+      card.revealTween = this.tweens.add({ targets: card, scale: 1.045, duration: 155, yoyo: true,
         ease: 'Sine.InOut', onComplete: () => { card.revealTween = null; } });
     }
+  }
+
+  makeDiscoveryBadge(card) {
+    const isFoil = card.entry.discovery === 'foil';
+    const width = isFoil ? 160 : 91;
+    const x = -width / 2;
+    const badge = this.add.container(0, 0).setDepth(41).setScale(0.56);
+    const bubble = this.add.graphics();
+    bubble.fillStyle(0x382736).fillRect(x + 4, -18, width - 8, 36)
+      .fillRect(x, -14, width, 28).fillRect(x + 13, 14, 11, 13);
+    bubble.fillStyle(isFoil ? 0xffe399 : 0xffe8ad).fillRect(x + 6, -14, width - 12, 28)
+      .fillRect(x + 4, -10, width - 8, 20).fillRect(x + 15, 10, 5, 11);
+    const label = this.label(0, 0, isFoil ? 'NEW FOIL!' : 'NEW!', 14, '#483141').setOrigin(0.5).setShadow(0, 0);
+    badge.add([bubble, label]);
+    card.discoveryBadge = badge;
+    card.once('destroy', () => badge.destroy());
+    badge.once('destroy', () => this.tweens.killTweensOf(badge));
+    this.positionBadge(card);
+    this.tweens.add({
+      targets: badge, scale: 1, duration: 255, ease: 'Back.Out',
+      onComplete: () => {
+        if (!badge.active) return;
+        this.tweens.add({ targets: badge, scale: 1.045, duration: 510, ease: 'Sine.InOut', yoyo: true, repeat: -1 });
+      },
+    });
+  }
+
+  positionBadge(card) {
+    if (!card.discoveryBadge) return;
+    const x = card.x + CARD.w / 2 + 17;
+    const right = this.cameras.main.scrollX + this.scale.gameSize.width;
+    card.discoveryBadge.setPosition(Math.min(x, right - 83), Math.max(32, card.y - CARD.h / 2 - 23));
   }
 
   floatLabel(x, y, text, color, duration) {
@@ -734,6 +778,9 @@ class CollectorDesk extends Phaser.Scene {
     this.conditionLabel = null;
     this.phase = 'sorting-flight';
     const card = this.cards.shift();
+    card.discoveryBadge?.destroy();
+    card.discoveryBadge = null;
+    this.foilReveals.delete(card.entry.id);
     this.flyCard(card, selling);
   }
 
@@ -886,7 +933,7 @@ const game = new Phaser.Game({
   backgroundColor: '#211219',
   pixelArt: true,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  input: { activePointers: 2, touch: { capture: true } },
+  input: { activePointers: 2, windowEvents: false, touch: { capture: true } },
   scene: CollectorDesk,
 });
 

@@ -1,3 +1,5 @@
+import { PACKS } from './packs.js';
+
 export const PACK_VALUES = [1200, 2200, 1600];
 export const FOIL_CHANCE = 0.01;
 export const NEAR_MINT = 72;
@@ -14,9 +16,9 @@ export const money = cents => currency.format(cents / 100).replace(/\.00$/, '');
 export const conditionTier = condition => TIERS.find(tier => condition >= tier.min);
 export const cardValue = card => Math.round(card.baseValue * conditionTier(card.condition).rate * (card.foil ? 5 : 1) / 100);
 
-export function generateCard(art, baseValue, ripQuality, id, random = Math.random) {
+export function generateCard(art, baseValue, ripQuality, id, random = Math.random, foilChance = FOIL_CHANCE) {
   // Always draw foil independently, before applying condition variation.
-  const foil = random() < FOIL_CHANCE;
+  const foil = random() < foilChance;
   const variation = Math.floor(random() * 7) - 3;
   const condition = Math.min(100, Math.max(ripQuality >= 95 ? 95 : 0, ripQuality + variation));
   return { id, art, baseValue, condition, foil };
@@ -55,7 +57,7 @@ export function finishFiling(ledger, id, toTray = false) {
 }
 
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, nextCard: 0, nextId: 1 };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], nextId: 1 };
   if (!record) return defaults;
   const cards = new Map(edition.map(({ art }, index) => [art, PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
@@ -84,7 +86,9 @@ export function readLedger(record, edition) {
       PACK_VALUES.includes(legacyValue) ? legacyValue : cards.get(item.art);
     const hasCondition = Number.isInteger(item.condition) && item.condition >= 0 && item.condition <= 100;
     const condition = hasCondition ? item.condition : NEAR_MINT;
-    return { id, art: item.art, baseValue, condition, foil: hasCondition && item.foil === true };
+    const card = { id, art: item.art, baseValue, condition, foil: hasCondition && item.foil === true };
+    if (item.discovery === 'new' || item.discovery === 'foil') card.discovery = item.discovery;
+    return card;
   }
   const collection = [];
   const pending = Array.isArray(record.pending) ? record.pending.map(normalize).filter(Boolean) : [];
@@ -98,12 +102,31 @@ export function readLedger(record, edition) {
   const activeCards = Array.isArray(record.activePack?.cards)
     ? record.activePack.cards.map(normalize).filter(Boolean)
     : null;
-  const activePack = record.activePack && (!activeCards || activeCards.length) ? { cards: activeCards } : null;
+  const packId = Object.hasOwn(PACKS, record.activePack?.packId) ? record.activePack.packId : 'starter';
+  const activePack = record.activePack && (!activeCards || activeCards.length)
+    ? { packId, cards: activeCards } : null;
+  const owned = [...collection, ...pending, ...filing];
+  const known = list => Array.isArray(list) ? list.filter(art => cards.has(art)) : [];
+  const foilDiscovered = [...new Set([...known(record.foilDiscovered),
+    ...owned.filter(card => card.foil).map(card => card.art)])];
+  const discovered = [...new Set([...known(record.discovered), ...foilDiscovered, ...owned.map(card => card.art)])];
   const wallet = Number.isSafeInteger(record.wallet) && record.wallet >= 0 ? record.wallet :
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
   return {
-    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId,
-    nextCard: Number.isInteger(record.nextCard) && record.nextCard >= 0 ? record.nextCard % edition.length : 0,
+    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered,
   };
+}
+
+export function recordDiscovery(ledger, card) {
+  const first = !ledger.discovered.includes(card.art);
+  const firstFoil = card.foil && !ledger.foilDiscovered.includes(card.art);
+  if (first) ledger.discovered.push(card.art);
+  if (firstFoil) ledger.foilDiscovered.push(card.art);
+  if (firstFoil || first) card.discovery = firstFoil ? 'foil' : 'new';
+  return firstFoil || first;
+}
+
+export function resetProgress(ledger) {
+  return { ...readLedger(null, []), muted: ledger.muted };
 }
