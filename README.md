@@ -14,3 +14,9 @@ Restart to reset the scene.
 
 Run `npm run build` for a production build and `npm run preview` to serve it
 on port 3000. Stop the dev server before starting the production preview.
+
+## Cloudflare Workers deployment
+
+Cloudflare Workers Builds uses `development` as the production branch. From the
+repository root, it runs `npm run build` and then `npx wrangler deploy`.
+Wrangler serves the static assets generated in `dist/`.
