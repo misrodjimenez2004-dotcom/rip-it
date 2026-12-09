@@ -11,7 +11,8 @@
     "phaser": "3.90.0"
   },
   "devDependencies": {
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "wrangler": "4.172.1"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
