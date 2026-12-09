@@ -12,14 +12,19 @@ npm run dev
 ```
 
 The dev server listens on port 3000. Play in landscape with touch or a mouse.
-Buy a pack from the in-game storefront, drag across its top seam from either
-end, then swipe cards left to collect them or right to queue them in the sale
-tray. Tap Checkout to sell the whole tray. Tap the binder to turn pages or lift
-a collected card out of its sleeve for inspection.
+Buy a pack and drag from the left end of the dashed line to the right.
+Follow the line closely to improve card condition. Tap a card to inspect it,
+swipe left to collect the best copy in the binder, or swipe right to queue it
+for checkout. The binder keeps the best normal and foil copy in the same
+slot. Inferior copies move to the sale tray.
 
-Wallet balance, discovered cards, pending sales, and the sound preference are
-saved in the current browser. Older saves only recorded a total for kept
-cards, so their individual identities are unavailable to the binder.
+Each card independently has a 1% chance of foil. Checkout multiplies the base
+price by the condition and foil rates and rounds to the nearest cent. Your
+wallet, unfinished pack, card conditions, collection, and tray survive a
+refresh. Older known cards and queued sales migrate to Near Mint, non-foil
+copies. Saves that predate individual discoveries cannot recover card names.
+
+Run `npm test` for the rip scoring and card data checks.
 
 Run `npm run build` for a production build and `npm run preview` to serve it
 on port 3000. Stop the dev server before starting the production preview.

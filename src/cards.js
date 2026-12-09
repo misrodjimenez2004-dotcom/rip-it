@@ -1,0 +1,94 @@
+export const PACK_VALUES = [1200, 2200, 1600];
+export const FOIL_CHANCE = 0.01;
+export const NEAR_MINT = 72;
+const TIERS = [
+  { min: 95, name: 'Gem Mint', rate: 150, wear: 0, color: '#c3f5a4' },
+  { min: 83, name: 'Mint', rate: 125, wear: 1, color: '#cbeac2' },
+  { min: 64, name: 'Near Mint', rate: 100, wear: 2, color: '#ffdfae' },
+  { min: 42, name: 'Lightly Played', rate: 75, wear: 3, color: '#ffc29b' },
+  { min: 0, name: 'Damaged', rate: 40, wear: 4, color: '#ffacaa' },
+];
+
+const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+export const money = cents => currency.format(cents / 100).replace(/\.00$/, '');
+export const conditionTier = condition => TIERS.find(tier => condition >= tier.min);
+export const cardValue = card => Math.round(card.baseValue * conditionTier(card.condition).rate * (card.foil ? 5 : 1) / 100);
+
+export function generateCard(art, baseValue, ripQuality, id, random = Math.random) {
+  // Always draw foil independently, before applying condition variation.
+  const foil = random() < FOIL_CHANCE;
+  const variation = Math.floor(random() * 7) - 3;
+  const condition = Math.min(100, Math.max(ripQuality >= 95 ? 95 : 0, ripQuality + variation));
+  return { id, art, baseValue, condition, foil };
+}
+
+export function variantsFor(collection, art) {
+  return collection.filter(card => card.art === art);
+}
+
+export function keepBest(collection, incoming) {
+  const index = collection.findIndex(card => card.art === incoming.art && card.foil === incoming.foil);
+  if (index < 0) {
+    collection.push(incoming);
+    return null;
+  }
+  const previous = collection[index];
+  const better = incoming.condition > previous.condition ||
+    (incoming.condition === previous.condition && cardValue(incoming) > cardValue(previous));
+  if (!better) return incoming;
+  collection[index] = incoming;
+  return previous;
+}
+
+export function readLedger(record, edition) {
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], activePack: null, nextCard: 0, nextId: 1 };
+  if (!record) return defaults;
+  const cards = new Map(edition.map(({ art }, index) => [art, PACK_VALUES[index % PACK_VALUES.length]]));
+  const seen = new Set();
+  let nextId = Number.isSafeInteger(record.nextId) && record.nextId > 0 &&
+    record.nextId < Number.MAX_SAFE_INTEGER - 1024 ? record.nextId : 1;
+  // Allocate missing IDs above every saved ID, including other destinations.
+  for (const group of [record.pending, record.collection, record.activePack?.cards]) {
+    if (!Array.isArray(group)) continue;
+    for (const entry of group) {
+      if (Number.isSafeInteger(entry?.id) && entry.id > 0 && entry.id < Number.MAX_SAFE_INTEGER - 1024) {
+        nextId = Math.max(nextId, entry.id + 1);
+      }
+    }
+  }
+  function normalize(entry) {
+    const item = typeof entry === 'string' ? { art: entry } : entry;
+    if (!cards.has(item?.art)) return null;
+    const id = Number.isSafeInteger(item.id) && item.id > 0 && item.id < Number.MAX_SAFE_INTEGER - 1024
+      ? item.id
+      : nextId++;
+    if (seen.has(id)) return null;
+    seen.add(id);
+    nextId = Math.max(nextId, id + 1);
+    const legacyValue = Number.isSafeInteger(item.value) && item.value > 0 ? item.value * 100 : null;
+    const baseValue = PACK_VALUES.includes(item.baseValue) ? item.baseValue :
+      PACK_VALUES.includes(legacyValue) ? legacyValue : cards.get(item.art);
+    const hasCondition = Number.isInteger(item.condition) && item.condition >= 0 && item.condition <= 100;
+    const condition = hasCondition ? item.condition : NEAR_MINT;
+    return { id, art: item.art, baseValue, condition, foil: hasCondition && item.foil === true };
+  }
+  const collection = [];
+  const pending = Array.isArray(record.pending) ? record.pending.map(normalize).filter(Boolean) : [];
+  for (const entry of Array.isArray(record.collection) ? record.collection : []) {
+    const card = normalize(entry);
+    if (!card) continue;
+    const duplicate = keepBest(collection, card);
+    if (duplicate) pending.push(duplicate);
+  }
+  const activeCards = Array.isArray(record.activePack?.cards)
+    ? record.activePack.cards.map(normalize).filter(Boolean)
+    : null;
+  const activePack = record.activePack && (!activeCards || activeCards.length) ? { cards: activeCards } : null;
+  const wallet = Number.isSafeInteger(record.wallet) && record.wallet >= 0 ? record.wallet :
+    Number.isSafeInteger(record.credits) && record.credits >= 0 &&
+    record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
+  return {
+    wallet, muted: Boolean(record.muted), collection, pending, activePack, nextId,
+    nextCard: Number.isInteger(record.nextCard) && record.nextCard >= 0 ? record.nextCard % edition.length : 0,
+  };
+}

@@ -1,8 +1,10 @@
+import { CARD_WIDTH, createCardView } from './card-view.js';
+import { cardValue, conditionTier, money, variantsFor } from './cards.js';
+
 const BOOK = { width: 538, height: 450, y: 301 };
 const PAGE_WIDTH = 253;
 const SLOT_WIDTH = 91;
-const SLOT_HEIGHT = SLOT_WIDTH * 502 / 374;
-const INSPECT_WIDTH = 306;
+const INSPECT_WIDTH = 294;
 const paper = 0xf0e4cb;
 
 function bevel(graphics, x, y, w, h, color, corner = 4) {
@@ -196,12 +198,19 @@ export class CollectionBinder {
     bevel(pocket, -53, -67, 106, 137, 0xd5c5c1, 5);
     bevel(pocket, -51, -64, 102, 131, 0xc3b5bc, 4);
     slot.add(pocket);
-    let card;
-    if (scene.ledger.collection.includes(entry.art)) {
-      card = scene.add.image(0, 0, entry.art).setDisplaySize(SLOT_WIDTH, SLOT_HEIGHT);
+    const variants = variantsFor(scene.ledger.collection, entry.art)
+      .sort((a, b) => Number(a.foil) - Number(b.foil));
+    if (variants.length) {
+      const card = createCardView(scene, variants[0], SLOT_WIDTH);
       slot.add(card);
       slot.setSize(103, 131).setInteractive({ useHandCursor: true });
-      slot.on('pointerup', () => this.inspect(entry, slot, page.x, card));
+      slot.on('pointerup', () => this.inspect(entry, variants, slot, page.x, card));
+      if (variants.length === 2) {
+        const flag = scene.add.graphics();
+        bevel(flag, 25, -61, 25, 18, 0x5e437a, 2);
+        slot.add(flag);
+        this.putLabel(slot, 37, -52, 'F', 10, '#fff2b2');
+      }
     } else {
       const silhouette = scene.add.graphics();
       bevel(silhouette, -45, -60, 90, 120, 0x594a61, 5);
@@ -275,29 +284,74 @@ export class CollectionBinder {
     });
   }
 
-  inspect(entry, slot, pageX, original) {
+  inspect(entry, variants, slot, pageX, original) {
     if (this.busy || this.inspected) return;
     this.busy = true;
     const scene = this.scene;
     const overlay = scene.add.container();
-    const veil = scene.add.rectangle(0, 0, 536, 450, 0x35213f, 0.83).setInteractive();
+    const veil = scene.add.rectangle(0, 0, 536, 450, 0x35213f, 0.88).setInteractive();
     overlay.add(veil);
     this.root.add(overlay);
-    const card = scene.add.image(pageX + slot.x, slot.y, entry.art)
-      .setDisplaySize(SLOT_WIDTH, SLOT_HEIGHT).setInteractive();
-    overlay.add(card);
     original.setVisible(false);
-    this.inspected = { card, overlay, original, x: card.x, y: card.y };
-    for (const target of [veil, card]) target.on('pointerup', () => this.returnCard());
+    const card = createCardView(scene, variants[0], SLOT_WIDTH).setPosition(pageX + slot.x, slot.y);
+    overlay.add(card);
+    const details = scene.add.container();
+    overlay.add(details);
+    this.inspected = { card, overlay, details, original, entry, variants, index: 0, x: card.x, y: card.y };
+    veil.on('pointermove', pointer => {
+      if (this.inspected) this.inspected.card.foilTilt =
+        Math.max(-1, Math.min(1, (pointer.x + scene.cameras.main.scrollX - this.root.x) / 160));
+    });
+    veil.on('pointerup', () => this.returnCard());
     this.button(overlay, 0, 250, 214, 'RETURN TO SLEEVE', () => this.returnCard());
     this.navigation.setVisible(false);
     scene.play('sleeve', 0.82);
     scene.tweens.add({
-      targets: card, x: 0, y: 1, scale: INSPECT_WIDTH / card.width,
+      targets: card, x: 0, y: 1, scale: INSPECT_WIDTH / CARD_WIDTH,
       duration: 350, ease: 'Cubic.Out',
       onComplete: () => {
         this.busy = false;
-        scene.announce('Inspecting ' + entry.name + '. Tap the card or Return to Sleeve.');
+        this.inspectDetails();
+      },
+    });
+  }
+
+  inspectDetails() {
+    const { details, variants, index, entry } = this.inspected;
+    const record = variants[index];
+    const condition = conditionTier(record.condition);
+    details.removeAll(true);
+    this.putLabel(details, -206, -49, 'CONDITION', 10, '#e0c8e7');
+    this.putLabel(details, -206, -17, condition.name.toUpperCase().replace(' ', '\n'), 11, condition.color);
+    this.putLabel(details, -206, 37, 'SELL VALUE', 9, '#e0c8e7');
+    this.putLabel(details, -206, 60, money(cardValue(record)), 14, '#ffebba');
+    this.putLabel(details, 206, -52, record.foil ? 'FOIL' : 'NORMAL', 13, '#ffebba');
+    if (variants.length === 2) {
+      this.button(details, 206, 8, 105, record.foil ? 'NORMAL' : 'FOIL ›', () => this.switchVariant());
+    }
+    this.scene.announce('Inspecting ' + entry.name + '. ' + condition.name + ', ' +
+      (record.foil ? 'foil' : 'normal') + '. Value ' + money(cardValue(record)) + '.');
+  }
+
+  switchVariant() {
+    if (this.busy || !this.inspected) return;
+    this.busy = true;
+    const scene = this.scene;
+    const state = this.inspected;
+    scene.play('sleeve', 0.65);
+    scene.tweens.add({
+      targets: state.card, scaleX: 0.25, duration: 115, ease: 'Sine.In',
+      onComplete: () => {
+        state.card.destroy();
+        state.index = 1 - state.index;
+        state.card = createCardView(scene, state.variants[state.index], INSPECT_WIDTH).setPosition(0, 1);
+        state.card.scaleX = 0.25;
+        state.overlay.addAt(state.card, 1);
+        this.inspectDetails();
+        scene.tweens.add({
+          targets: state.card, scaleX: INSPECT_WIDTH / CARD_WIDTH, duration: 150, ease: 'Sine.Out',
+          onComplete: () => { this.busy = false; },
+        });
       },
     });
   }
@@ -309,7 +363,7 @@ export class CollectionBinder {
     const { card, overlay, original, x, y } = this.inspected;
     scene.play('sleeve', 0.66, 0.94);
     scene.tweens.add({
-      targets: card, x, y, scale: SLOT_WIDTH / card.width, duration: 290, ease: 'Sine.InOut',
+      targets: card, x, y, scale: SLOT_WIDTH / CARD_WIDTH, duration: 290, ease: 'Sine.InOut',
       onComplete: () => {
         original.setVisible(true);
         overlay.destroy();
@@ -322,7 +376,7 @@ export class CollectionBinder {
   }
 
   count(spread) {
-    return spread.cards.filter(card => this.scene.ledger.collection.includes(card.art)).length;
+    return spread.cards.filter(({ art }) => variantsFor(this.scene.ledger.collection, art).length).length;
   }
 
   showSpreadStatus() {

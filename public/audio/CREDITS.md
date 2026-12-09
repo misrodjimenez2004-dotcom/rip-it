@@ -15,3 +15,4 @@ layers the card placement with a coin impact.
 | Page turn | [Book page turning.wav](https://freesound.org/people/eZZin/sounds/641757/) by eZZin |
 | Sleeve | [Plastic_bag_bread_crinkle_1.wav](https://freesound.org/people/J0hnLang/sounds/389548/) by J0hnLang, a different excerpt from the wrapper cue |
 | Close binder | [Book_Page_Close_09](https://freesound.org/people/Valenspire/sounds/699324/) by Valenspire |
+| Foil discovery | [PB Bar Chimes (long)](https://freesound.org/people/petebuchwald/sounds/271355/) by petebuchwald |
