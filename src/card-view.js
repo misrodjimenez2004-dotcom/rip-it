@@ -6,7 +6,7 @@ export const CARD_HEIGHT = CARD_WIDTH * 502 / 374;
 
 // Keep the animated foil and major scuffs within the illustration window.
 const ART = { left: -80, right: 80, top: -73, bottom: 61 };
-const SPECTRUM = [0xff9bb3, 0xffd489, 0xe9ef9a, 0x9ff8cc, 0x9fe6ff, 0xcdb0ff, 0xffc6e9];
+const SPECTRUM = [0xff315f, 0xff8035, 0xffe442, 0x62fa72, 0x26e5f4, 0x526bff, 0xd051ff];
 
 function wearLayer(scene, card, wear) {
   const marks = scene.add.graphics();
@@ -54,11 +54,13 @@ export function createCardView(scene, card, width) {
   const view = scene.add.container().setSize(CARD_WIDTH, CARD_HEIGHT).setScale(width / CARD_WIDTH);
   const art = scene.add.image(0, 0, card.art).setDisplaySize(CARD_WIDTH, CARD_HEIGHT);
   view.add(art);
+  view.foilTilt = view.foilLift = view.foilEnergy = 0;
   const { wear } = conditionTier(card.condition);
   if (card.foil) {
     view.foilLayer = scene.add.graphics();
-    view.add(view.foilLayer);
-    view.foilTilt = 0;
+    view.foilGleam = scene.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
+    view.add([view.foilLayer, view.foilGleam]);
+    view.nextFoilFrame = 0;
     scene.foilViews.add(view);
     view.once(Phaser.GameObjects.Events.DESTROY, () => scene.foilViews.delete(view));
     drawFoil(view, scene.time.now);
@@ -73,39 +75,50 @@ export function createCardView(scene, card, width) {
   return view;
 }
 
-export function drawFoil(view, now) {
-  const g = view.foilLayer;
-  const phase = (Math.sin(now / 515) + 1) * 99;
-  const tilt = Phaser.Math.Clamp(view.foilTilt + view.angle / 38, -1.4, 1.4);
-  const slope = 0.55 + tilt * 0.30;
-  const center = ART.left - 34 + phase + tilt * 48;
-  g.clear();
+function spectralLine(layer, x, slope, width, color, alpha) {
+  const y0 = Math.max(ART.top + 2, (x - ART.right + 2) / slope);
+  const y1 = Math.min(ART.bottom - 2, (x - ART.left - 2) / slope);
+  if (y1 > y0) {
+    layer.lineStyle(width, color, alpha).lineBetween(x - y0 * slope, y0, x - y1 * slope, y1);
+  }
+}
 
-  // Sweep a narrow rainbow lobe and a brighter specular edge across the art.
-  for (let i = -7; i <= 7; i++) {
-    const x = center + i * 4;
-    const y0 = Math.max(ART.top, (x - ART.right) / slope);
-    const y1 = Math.min(ART.bottom, (x - ART.left) / slope);
-    if (y1 <= y0) continue;
-    const strength = 1 - Math.abs(i) / 8;
-    g.lineStyle(4, SPECTRUM[(i + 7) % SPECTRUM.length], 0.10 + 0.29 * strength)
-      .lineBetween(x - y0 * slope, y0, x - y1 * slope, y1);
+export function drawFoil(view, now) {
+  if (now < view.nextFoilFrame) return;
+  const miniature = view.scaleX * CARD_WIDTH < 82;
+  view.nextFoilFrame = now + (miniature ? 72 : 16);
+  const color = view.foilLayer.clear();
+  const gleam = view.foilGleam.clear();
+  const tilt = Phaser.Math.Clamp(view.foilTilt + view.angle / 48, -1.3, 1.3);
+  const lift = Phaser.Math.Clamp(view.foilLift, -1.4, 1.4);
+  const energy = view.foilEnergy;
+  const slope = 0.58 + tilt * 0.26 + lift * 0.15;
+  const sweep = Math.sin(now / 460) * 70 + lift * 79 + tilt * 31;
+  const drift = Math.sin(now / 730) * 30 + tilt * 22 - lift * 16;
+
+  for (let i = -5; i <= 5; i += miniature ? 2 : 1) {
+    const colorIndex = ((i + 14) % SPECTRUM.length);
+    spectralLine(color, i * 22 + drift, slope, miniature ? 39 : 21,
+      SPECTRUM[colorIndex], 0.24 + energy * 0.09);
   }
-  const gleam = center + 12;
-  const start = Math.max(ART.top, (gleam - ART.right) / slope);
-  const end = Math.min(ART.bottom, (gleam - ART.left) / slope);
-  if (end > start) {
-    g.lineStyle(1, 0xfffcdf, 0.57).lineBetween(gleam - start * slope, start, gleam - end * slope, end);
+  for (let i = -3; i <= 3; i += miniature ? 2 : 1) {
+    const hue = SPECTRUM[i + 3];
+    spectralLine(color, sweep + i * 9, slope, 10, hue, 0.39 + energy * 0.10);
+    if (!miniature) spectralLine(gleam, -sweep * 0.59 + i * 5 - 41, slope + 0.20,
+      4, hue, 0.14 + energy * 0.11);
   }
-  const rimY = Math.round(-95 + phase * 0.95);
-  g.fillStyle(0xe1c6ff, 0.46).fillRect(-91, rimY, 1, 12);
-  g.fillStyle(0xffdf9e, 0.48).fillRect(90, -rimY, 1, 9);
-  for (let i = 0; i < 8; i++) {
-    const x = ART.left + 8 + (i * 59) % 143;
-    const y = ART.top + 9 + (i * 29) % 114;
-    const intensity = Math.max(0, 1 - Math.abs(x + y * slope - center) / 50);
-    if (intensity <= 0) continue;
-    g.fillStyle(SPECTRUM[i % SPECTRUM.length], intensity * 0.82).fillRect(x, y - 2, 1, 5);
-    g.fillStyle(0xfff9d8, intensity * 0.85).fillRect(x - 2, y, 5, 1);
+  spectralLine(gleam, sweep + 9, slope, 3, 0xffefd9, 0.68);
+  spectralLine(gleam, sweep + 18, slope, 1, 0xfffff6, 0.55);
+
+  const rim = Math.round(Math.sin(now / 340 + lift) * 92);
+  gleam.fillStyle(0xb8a1ff, 0.52).fillRect(-92, rim, 2, 15);
+  gleam.fillStyle(0xffcc84, 0.60).fillRect(90, -rim, 2, 12);
+  for (let i = 0; i < (miniature ? 3 : 8); i++) {
+    const x = -72 + (i * 59) % 143;
+    const y = -64 + (i * 29) % 114;
+    const twinkle = Math.max(0, 1 - Math.abs(x + y * slope - sweep) / 42);
+    if (twinkle === 0) continue;
+    gleam.fillStyle(SPECTRUM[i % SPECTRUM.length], twinkle * 0.9).fillRect(x - 3, y, 7, 1);
+    gleam.fillStyle(0xffffef, twinkle * 0.88).fillRect(x, y - 3, 1, 7);
   }
 }

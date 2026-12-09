@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { CollectionBinder } from './binder.js';
 import './store.css';
 import { CARD_WIDTH, CARD_HEIGHT, createCardView, drawFoil } from './card-view.js';
-import { PACK_VALUES, money, cardValue, conditionTier, generateCard, keepBest, readLedger } from './cards.js';
+import { PACK_VALUES, money, cardValue, conditionTier, generateCard, readLedger } from './cards.js';
+import { sortingSwipe, trackCardDrag } from './card-gesture.js';
 import { RIP_TOLERANCE, ripColor, ripResult, scoreRip } from './rip.js';
 
 const WIDTH = 960;
@@ -63,7 +64,7 @@ class CollectorDesk extends Phaser.Scene {
     this.soldCards = [];
     this.foilViews = new Set();
     this.foilReveals = new Set();
-    this.nextFoilFrame = 0;
+    this.coverCards = [];
     this.add.image(WIDTH / 2, HEIGHT / 2, 'desk').setDisplaySize(1600, HEIGHT);
     this.book = new CollectionBinder(this, SETS);
     const controls = new AbortController();
@@ -82,6 +83,7 @@ class CollectorDesk extends Phaser.Scene {
 
     this.binder = this.add.image(0, BINDER.y, 'binder').setScale(2).setInteractive({ useHandCursor: true });
     this.binder.on('pointerup', () => this.book.open());
+    this.waitingLabel = this.label(0, 289, '', 11, '#d9ffb8').setOrigin(0.5).setDepth(4);
     this.binderLabel = this.label(0, 313, '', 14, '#fff0e7').setOrigin(0.5);
     this.sellTray = this.add.image(0, TRAY.y + 4, 'tray').setScale(2);
     this.trayLabel = this.label(0, 521, '', 13, '#e3fff5').setOrigin(0.5);
@@ -94,6 +96,7 @@ class CollectorDesk extends Phaser.Scene {
       capture: true, signal: controls.signal,
     });
     this.renderTray();
+    this.renderCoverStack();
     this.restorePack();
     this.save();
 
@@ -122,6 +125,11 @@ class CollectorDesk extends Phaser.Scene {
     this.muteLabel.x = this.cashLabel.x;
     this.binder.x = this.binderX;
     this.binderLabel.x = this.binderX;
+    this.waitingLabel.x = this.binderX;
+    for (const item of this.coverCards) {
+      item.x = this.coverPosition(item.index).x;
+      item.dropShadow.x = item.x + 4;
+    }
     this.sellTray.x = this.trayX;
     this.trayLabel.x = this.trayX;
     if (this.deskInspection) {
@@ -174,8 +182,6 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   update(time) {
-    if (time < this.nextFoilFrame) return;
-    this.nextFoilFrame = time + 33;
     for (const view of this.foilViews) {
       if (view.visible && view.parentContainer?.visible !== false) drawFoil(view, time);
     }
@@ -184,7 +190,8 @@ class CollectorDesk extends Phaser.Scene {
   restorePack() {
     const pack = this.ledger.activePack;
     if (!pack) {
-      this.hint('BUY A PACK TO BEGIN', 'Buy a pack to begin.');
+      if (this.ledger.filing.length) this.startFiling();
+      else this.hint('BUY A PACK TO BEGIN', 'Buy a pack to begin.');
       return;
     }
     if (pack.cards) {
@@ -210,10 +217,11 @@ class CollectorDesk extends Phaser.Scene {
 
   updateControls() {
     const modal = this.book.active || Boolean(this.deskInspection);
-    BUY.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut);
+    BUY.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut) || this.ledger.filing.length > 0;
     CHECKOUT.hidden = modal;
     this.hintText.setVisible(!modal);
     this.conditionLabel?.setVisible(!modal);
+    this.waitingLabel.setVisible(!this.book.active && this.ledger.filing.length > 0);
     CHECKOUT.disabled = modal || this.checkingOut || !this.ledger.pending.length;
     SHOP_PRICE.textContent = money(this.ledger.wallet < PRICE ? 0 : PRICE);
   }
@@ -221,6 +229,7 @@ class CollectorDesk extends Phaser.Scene {
   save() {
     if (!this.checkingOut) this.cashLabel.setText('WALLET ' + money(this.ledger.wallet));
     this.binderLabel.setText('BINDER  ' + new Set(this.ledger.collection.map(card => card.art)).size + '/' + CARD_IDS.size);
+    this.waitingLabel.setText(this.ledger.filing.length + ' TO FILE');
     const pending = this.ledger.pending;
     this.trayLabel.setText(pending.length + (pending.length === 1 ? ' CARD' : ' CARDS') + '  ·  ' +
       money(pending.reduce((sum, card) => sum + cardValue(card), 0)));
@@ -273,7 +282,12 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   syncShadow(object) {
-    object.dropShadow?.setPosition(object.x + 10, object.y + 13).setAngle(object.angle);
+    const shadow = object.dropShadow;
+    if (!shadow) return;
+    const sx = object.entry ? object.scaleX : 1;
+    const sy = object.entry ? object.scaleY : 1;
+    shadow.setPosition(object.x + 10 * sx, object.y + 13 * sy).setAngle(object.angle);
+    if (object.entry) shadow.setDisplaySize(151 * sx, 216 * sy);
   }
 
   addTearGuide() {
@@ -301,6 +315,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   press(pointer) {
+    if (this.book.filing) { this.book.pressFile(pointer); return; }
     if (this.gesture || this.book.active || this.deskInspection) return;
     const x = pointer.x + this.cameras.main.scrollX;
     if (this.phase === 'sealed') {
@@ -323,11 +338,12 @@ class CollectorDesk extends Phaser.Scene {
     this.gesture = { type: 'card', id: pointer.id, x, y: pointer.y, travel: 0 };
     this.play('slide', 0.34);
     card.revealTween?.stop();
-    card.setScale(1).setDepth(26);
-    card.dropShadow.setDepth(25.9).setVisible(true);
+    card.setScale(1).setDepth(36);
+    card.dropShadow.setDepth(35.9).setVisible(true);
   }
 
   move(pointer) {
+    if (this.book.filing) { this.book.moveFile(pointer); return; }
     const gesture = this.gesture;
     if (!gesture || gesture.id !== pointer.id || !pointer.isDown) return;
     if (gesture.type === 'tear') {
@@ -349,15 +365,24 @@ class CollectorDesk extends Phaser.Scene {
       return;
     }
 
-    gesture.travel = Math.max(gesture.travel, Math.hypot(dx, dy));
+    const previousY = gesture.lastY ?? gesture.y;
+    gesture.lastY = pointer.y;
+    trackCardDrag(gesture, x, pointer.y);
     const card = this.cards[0];
-    card.foilTilt = clamp(dx / 100, -1, 1);
-    card.setPosition(WORK.x + clamp(dx, -330, 330), WORK.y + clamp(dy * 0.72, -145, 145));
-    card.setAngle(clamp(dx / 9, -25, 25));
+    const left = this.cameras.main.scrollX + this.scale.gameSize.width * 0.25;
+    const right = this.cameras.main.scrollX + this.scale.gameSize.width;
+    card.setPosition(clamp(WORK.x + dx, left + 47, right - 47), clamp(WORK.y + dy, 75, HEIGHT - 75));
+    card.setAngle(clamp(dx * 0.105 + dy * 0.026, -21, 21));
+    card.setScale(1 - Math.min(0.075, Math.abs(dx) * 0.00046),
+      1 - Math.min(0.115, Math.abs(dy) * 0.00072));
+    card.foilTilt = clamp(dx / 124, -1, 1);
+    card.foilLift = clamp(dy / 100, -1.35, 1.35);
+    card.foilEnergy = clamp(Math.abs(dy) / 170 + Math.abs(pointer.y - previousY) / 45, 0, 1);
     this.syncShadow(card);
   }
 
   release(pointer) {
+    if (this.book.filing) { this.book.releaseFile(pointer); return; }
     const gesture = this.gesture;
     if (!gesture || gesture.id !== pointer.id) return;
     if (gesture.type === 'tear') {
@@ -371,14 +396,16 @@ class CollectorDesk extends Phaser.Scene {
     if (gesture.type === 'pack') {
       this.returnPack();
     } else {
-      const dx = pointer.x + this.cameras.main.scrollX - gesture.x;
-      if (Math.abs(dx) >= 97) this.sort(dx > 0);
-      else if (gesture.travel < 9 && Math.hypot(dx, pointer.y - gesture.y) < 9) this.inspectDeskCard();
+      const x = pointer.x + this.cameras.main.scrollX;
+      const sort = sortingSwipe(gesture, x, pointer.y);
+      if (sort) this.sort(sort === 'sell');
+      else if (gesture.travel < 9) this.inspectDeskCard();
       else this.returnCard();
     }
   }
 
   cancel() {
+    this.book?.cancelFile();
     const gesture = this.gesture;
     this.gesture = null;
     if (gesture?.type === 'tear') this.resetTear();
@@ -616,7 +643,7 @@ class CollectorDesk extends Phaser.Scene {
     const entry = card.entry;
     const tier = conditionTier(entry.condition);
     const value = money(cardValue(entry));
-    card.foilTilt = 0;
+    card.foilTilt = card.foilLift = card.foilEnergy = 0;
     this.phase = 'sorting';
     this.hint('‹ KEEP   ·   TRAY ›  ' + value,
       CARD_NAMES.get(entry.art) + '. ' + tier.name + (entry.foil ? ', Foil' : '') +
@@ -668,6 +695,7 @@ class CollectorDesk extends Phaser.Scene {
       onComplete: () => { moving = false; } });
     shade.on('pointermove', pointer => {
       card.foilTilt = clamp((pointer.x + this.cameras.main.scrollX - root.x) / 165, -1, 1);
+      card.foilLift = clamp((pointer.y - 300) / 140, -1.35, 1.35);
     });
     shade.on('pointerup', () => {
       if (moving) return;
@@ -691,7 +719,8 @@ class CollectorDesk extends Phaser.Scene {
     const card = this.cards[0];
     this.phase = 'settling';
     this.tweens.add({
-      targets: card, ...WORK, angle: 0, duration: 270, ease: 'Back.Out',
+      targets: card, ...WORK, angle: 0, scaleX: 1, scaleY: 1,
+      foilTilt: 0, foilLift: 0, foilEnergy: 0, duration: 270, ease: 'Back.Out',
       onUpdate: () => this.syncShadow(card),
       onComplete: () => {
         this.play('place', 0.40);
@@ -767,40 +796,72 @@ class CollectorDesk extends Phaser.Scene {
     });
   }
 
+  coverPosition(index) {
+    return { x: this.binderX - 11 + (index % 5) * 8, y: BINDER.y + 14 - (index % 5) * 5 };
+  }
+
+  renderCoverStack(hidden = this.book.active) {
+    for (const card of this.coverCards) {
+      card.dropShadow.destroy();
+      card.destroy();
+    }
+    this.coverCards = hidden ? [] : this.ledger.filing.slice(-8).map(entry => {
+      const index = this.ledger.filing.indexOf(entry);
+      const { x, y } = this.coverPosition(index);
+      const card = createCardView(this, entry, 77).setPosition(x, y)
+        .setAngle((index * 13 + 3) % 25 - 12).setDepth(2 + (index % 8) * 0.01);
+      card.index = index;
+      card.dropShadow = this.add.ellipse(x + 4, y + 8, 67, 91, 0x211826, 0.27)
+        .setDepth(card.depth - 0.002).setAngle(card.angle);
+      return card;
+    });
+  }
+
+  startFiling() {
+    this.phase = 'filing';
+    this.updateControls();
+    this.book.open(true);
+  }
+
+  filingClosed() {
+    this.phase = 'shop';
+    this.hint('PACK SORTED', 'Filing complete. Buy another pack or open the binder.');
+    this.updateControls();
+  }
+
   flyCard(card, selling) {
     const entry = card.entry;
-    const previous = this.ledger.collection.find(item => item.art === entry.art && item.foil === entry.foil);
-    const routed = !selling && previous && (previous.condition > entry.condition ||
-      (previous.condition === entry.condition && cardValue(previous) >= cardValue(entry)));
-    const toTray = selling || routed;
-    const target = toTray ? { x: this.trayX, y: TRAY.y } : { x: this.binderX, y: BINDER.y };
+    const target = selling ? { x: this.trayX, y: TRAY.y } : this.coverPosition(this.ledger.filing.length);
     this.play('slide', 0.63);
     this.tweens.add({
-      targets: card, x: toTray ? target.x - 38 : 292, y: toTray ? target.y - 118 : 151,
-      scale: 0.74, angle: toTray ? 20 : -26, duration: 178, ease: 'Quad.Out',
+      targets: card, x: selling ? target.x - 38 : 292, y: selling ? target.y - 118 : 151,
+      scale: 0.74, angle: selling ? 20 : -26, duration: 178, ease: 'Quad.Out',
       onUpdate: () => this.syncShadow(card),
       onComplete: () => this.tweens.add({
-        targets: card, ...target, scale: 0.31, angle: toTray ? 33 : 9,
-        alpha: 0.15, duration: toTray ? 225 : 340, ease: 'Cubic.InOut',
+        targets: card, ...target, scale: selling ? 0.31 : 77 / CARD.w,
+        angle: selling ? 33 : (this.ledger.filing.length * 13 + 3) % 25 - 12,
+        alpha: selling ? 0.15 : 1, duration: selling ? 225 : 340, ease: 'Cubic.InOut',
         onUpdate: () => {
           this.syncShadow(card);
-          card.dropShadow.alpha = card.alpha * 0.55;
+          card.dropShadow.alpha = card.alpha * (selling ? 0.55 : 0.4);
         },
         onComplete: () => {
           card.dropShadow.destroy();
           card.destroy();
-          const queued = selling ? entry : keepBest(this.ledger.collection, entry);
-          if (queued) {
-            this.ledger.pending.push(queued);
+          if (selling) {
+            this.ledger.pending.push(entry);
             this.renderTray();
-            if (!selling) this.floatLabel(this.trayX, TRAY.y - 33, 'DUPLICATE', '#ffdfaa', 920);
+          } else {
+            this.ledger.filing.push(entry);
+            this.renderCoverStack();
           }
           this.ledger.activePack.cards.shift();
           if (!this.ledger.activePack.cards.length) this.ledger.activePack = null;
           this.save();
-          this.play('place', toTray ? 0.66 : 0.81);
-          this.sparkles(target.x, target.y, toTray ? 9 : 5);
+          this.play('place', selling ? 0.66 : 0.81);
+          this.sparkles(target.x, target.y, selling ? 9 : 5);
           if (this.cards.length) this.settleStack();
+          else if (this.ledger.filing.length) this.startFiling();
           else {
             this.phase = 'shop';
             this.updateControls();

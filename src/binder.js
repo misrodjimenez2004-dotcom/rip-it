@@ -1,6 +1,8 @@
+import { BinderFiling } from './binder-filing.js';
 import { CARD_WIDTH, createCardView } from './card-view.js';
 import { cardValue, conditionTier, money, variantsFor } from './cards.js';
 
+const FILING = { y: 252, scale: 0.88 };
 const BOOK = { width: 538, height: 450, y: 301 };
 const PAGE_WIDTH = 253;
 const SLOT_WIDTH = 91;
@@ -40,16 +42,30 @@ export class CollectionBinder {
     this.shade?.setPosition(this.center, 300).setDisplaySize(right - left, 600);
   }
 
-  open() {
+  spreadFor(art) {
+    return this.spreads.findIndex(spread => spread.cards?.some(card => card.art === art));
+  }
+
+  pressFile(pointer) { this.filer?.press(pointer); }
+  moveFile(pointer) { this.filer?.move(pointer); }
+  releaseFile(pointer) { this.filer?.release(pointer); }
+  cancelFile() { this.filer?.cancel(); }
+
+  open(filing = false) {
     const scene = this.scene;
-    if (this.active || scene.gesture || !['shop', 'sealed', 'sorting'].includes(scene.phase)) return;
+    if (this.active || scene.gesture || scene.deskInspection) return;
+    if (filing ? scene.phase !== 'filing' :
+      scene.ledger.filing.length || !['shop', 'sealed', 'sorting'].includes(scene.phase)) return;
     this.busy = true;
-    this.index = 1;
+    this.filing = filing;
+    this.filer = filing ? new BinderFiling(this) : null;
+    this.index = filing ? this.spreadFor(scene.ledger.filing[0].art) : 1;
+    const position = filing ? FILING : { y: BOOK.y, scale: 1 };
     this.restoreStatus = scene.statusText();
     scene.announce('Opening the collection binder.');
     this.shade = scene.add.rectangle(this.center, 300, this.desk.right - this.desk.left, 600, 0x342331, 0)
       .setDepth(49).setInteractive();
-    this.root = scene.add.container(this.center, BOOK.y).setDepth(52).setVisible(false);
+    this.root = scene.add.container(this.center, position.y).setScale(position.scale).setDepth(52).setVisible(false);
     scene.binder.setVisible(false);
     scene.updateControls();
     this.closed = scene.add.image(scene.binderX, scene.binder.y, 'binder').setScale(2).setDepth(53);
@@ -58,30 +74,41 @@ export class CollectionBinder {
       targets: this.shade, fillAlpha: 0.38, duration: 260,
     });
     scene.tweens.add({
-      targets: this.closed, x: this.center, y: BOOK.y, scale: 2.63, duration: 285, ease: 'Cubic.Out',
+      targets: this.closed, x: this.center, y: position.y, scale: 2.63 * position.scale,
+      duration: 285, ease: 'Cubic.Out',
+      onUpdate: () => {
+        for (const item of scene.coverCards) {
+          const home = scene.coverPosition(item.index);
+          item.setPosition(this.closed.x + home.x - scene.binderX, this.closed.y + home.y - scene.binder.y)
+            .setDepth(54 + (item.index % 8) * 0.01);
+          item.dropShadow.setPosition(item.x + 4, item.y + 8).setDepth(item.depth - 0.002);
+        }
+      },
       onComplete: () => {
         this.closed.destroy();
+        scene.renderCoverStack(true);
         this.makeBook();
         this.root.setVisible(true);
         this.pages.left.setVisible(false);
         this.navigation.setVisible(false);
         this.foldCover(false, () => {
           this.busy = false;
-          this.showSpreadStatus();
+          if (this.filing) this.filer.present();
+          else this.showSpreadStatus();
         });
       },
     });
   }
 
   close() {
-    if (!this.active || this.busy || this.inspected) return;
+    if (!this.active || this.busy || this.inspected || (this.filing && this.scene.ledger.filing.length)) return;
     this.busy = true;
     const scene = this.scene;
     scene.announce('Closing the collection binder.');
     this.navigation.setVisible(false);
     this.foldCover(true, () => {
       this.root.setVisible(false);
-      this.closed = scene.add.image(this.center, BOOK.y, 'binder').setScale(2.63).setDepth(53);
+      this.closed = scene.add.image(this.center, this.root.y, 'binder').setScale(2.63 * this.root.scaleX).setDepth(53);
       scene.play('book-close', 0.76);
       scene.tweens.add({ targets: this.shade, fillAlpha: 0, duration: 320 });
       scene.tweens.add({
@@ -94,8 +121,14 @@ export class CollectionBinder {
           this.root = null;
           this.shade = null;
           scene.binder.setVisible(true);
-          scene.announce(this.restoreStatus);
-          scene.updateControls();
+          const filed = this.filing;
+          this.filing = false;
+          this.filer = null;
+          if (filed) scene.filingClosed();
+          else {
+            scene.announce(this.restoreStatus);
+            scene.updateControls();
+          }
         },
       });
     });
@@ -163,8 +196,9 @@ export class CollectionBinder {
       page.removeAll(true);
       page.add(this.pagePaper(page));
     }
+    this.slots = new Map();
     this.navigation.removeAll(true);
-    this.navigation.setVisible(true);
+    this.navigation.setVisible(!this.filing);
 
     if (spread.cards) {
       this.putLabel(left, 0, -181, spread.set.name.toUpperCase(), 13);
@@ -182,6 +216,7 @@ export class CollectionBinder {
       });
     }
 
+    if (this.filing) return;
     this.button(this.navigation, 0, 250, 166, 'CLOSE BINDER', () => this.close());
     if (this.index > 0) this.button(this.navigation, -189, 250, 128, '‹ PREV', () => this.turn(this.index - 1));
     if (this.index < this.spreads.length - 1) {
@@ -200,11 +235,14 @@ export class CollectionBinder {
     slot.add(pocket);
     const variants = variantsFor(scene.ledger.collection, entry.art)
       .sort((a, b) => Number(a.foil) - Number(b.foil));
+    let view;
     if (variants.length) {
-      const card = createCardView(scene, variants[0], SLOT_WIDTH);
-      slot.add(card);
-      slot.setSize(103, 131).setInteractive({ useHandCursor: true });
-      slot.on('pointerup', () => this.inspect(entry, variants, slot, page.x, card));
+      view = createCardView(scene, variants[0], SLOT_WIDTH);
+      slot.add(view);
+      if (!this.filing) {
+        slot.setSize(103, 131).setInteractive({ useHandCursor: true });
+        slot.on('pointerup', () => this.inspect(entry, variants, slot, page.x, view));
+      }
       if (variants.length === 2) {
         const flag = scene.add.graphics();
         bevel(flag, 25, -61, 25, 18, 0x5e437a, 2);
@@ -219,12 +257,14 @@ export class CollectionBinder {
       this.putLabel(slot, 2, 3, '?', 28, '#c5aeca');
     }
     const plastic = scene.add.graphics();
+    plastic.fillStyle(0xfff8f2, 0.07).fillRect(-48, -61, 96, 124);
     plastic.lineStyle(2, 0xfff9ed, 0.63).lineBetween(-47, -63, 46, -63);
     plastic.lineStyle(2, 0xfff9ed, 0.47).lineBetween(49, -57, 49, -39);
     plastic.lineStyle(2, 0xfff9ed, 0.30).lineBetween(-49, 47, -49, 60);
     plastic.fillStyle(0xffffff, 0.22).fillTriangle(26, -60, 46, -60, 46, -40);
     slot.add(plastic);
     page.add(slot);
+    this.slots.set(entry.art, { node: slot, plastic, view, record: variants[0], x: page.x + x, y, name: entry.name });
   }
 
   foldCover(closing, done) {
@@ -244,14 +284,14 @@ export class CollectionBinder {
         flap.destroy();
         if (!closing) {
           this.pages.left.setVisible(true);
-          this.navigation.setVisible(true);
+          this.navigation.setVisible(!this.filing);
         }
         done();
       },
     });
   }
 
-  turn(index) {
+  turn(index, done = () => this.showSpreadStatus()) {
     if (this.busy || this.inspected || !this.spreads[index] || index === this.index) return;
     this.busy = true;
     const scene = this.scene;
@@ -277,7 +317,7 @@ export class CollectionBinder {
           onComplete: () => {
             moving.destroy();
             this.busy = false;
-            this.showSpreadStatus();
+            done();
           },
         });
       },
@@ -299,8 +339,10 @@ export class CollectionBinder {
     overlay.add(details);
     this.inspected = { card, overlay, details, original, entry, variants, index: 0, x: card.x, y: card.y };
     veil.on('pointermove', pointer => {
-      if (this.inspected) this.inspected.card.foilTilt =
-        Math.max(-1, Math.min(1, (pointer.x + scene.cameras.main.scrollX - this.root.x) / 160));
+      if (!this.inspected) return;
+      const card = this.inspected.card;
+      card.foilTilt = Math.max(-1, Math.min(1, (pointer.x + scene.cameras.main.scrollX - this.root.x) / 160));
+      card.foilLift = Math.max(-1.35, Math.min(1.35, (pointer.y - this.root.y) / 142));
     });
     veil.on('pointerup', () => this.returnCard());
     this.button(overlay, 0, 250, 214, 'RETURN TO SLEEVE', () => this.returnCard());

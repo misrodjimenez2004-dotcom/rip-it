@@ -26,6 +26,11 @@ export function variantsFor(collection, art) {
   return collection.filter(card => card.art === art);
 }
 
+export function isBetterCopy(incoming, previous) {
+  return !previous || incoming.condition > previous.condition ||
+    (incoming.condition === previous.condition && cardValue(incoming) > cardValue(previous));
+}
+
 export function keepBest(collection, incoming) {
   const index = collection.findIndex(card => card.art === incoming.art && card.foil === incoming.foil);
   if (index < 0) {
@@ -33,22 +38,31 @@ export function keepBest(collection, incoming) {
     return null;
   }
   const previous = collection[index];
-  const better = incoming.condition > previous.condition ||
-    (incoming.condition === previous.condition && cardValue(incoming) > cardValue(previous));
-  if (!better) return incoming;
+  if (!isBetterCopy(incoming, previous)) return incoming;
   collection[index] = incoming;
   return previous;
 }
 
+export function finishFiling(ledger, id, toTray = false) {
+  const card = ledger.filing[0];
+  if (!card || card.id !== id) return false;
+  const previous = ledger.collection.find(item => item.art === card.art && item.foil === card.foil);
+  if (!toTray && !isBetterCopy(card, previous)) return false;
+  const queued = toTray ? card : keepBest(ledger.collection, card);
+  ledger.filing.shift();
+  if (queued) ledger.pending.push(queued);
+  return true;
+}
+
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], activePack: null, nextCard: 0, nextId: 1 };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, nextCard: 0, nextId: 1 };
   if (!record) return defaults;
   const cards = new Map(edition.map(({ art }, index) => [art, PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
   let nextId = Number.isSafeInteger(record.nextId) && record.nextId > 0 &&
     record.nextId < Number.MAX_SAFE_INTEGER - 1024 ? record.nextId : 1;
   // Allocate missing IDs above every saved ID, including other destinations.
-  for (const group of [record.pending, record.collection, record.activePack?.cards]) {
+  for (const group of [record.pending, record.collection, record.filing, record.activePack?.cards]) {
     if (!Array.isArray(group)) continue;
     for (const entry of group) {
       if (Number.isSafeInteger(entry?.id) && entry.id > 0 && entry.id < Number.MAX_SAFE_INTEGER - 1024) {
@@ -80,6 +94,7 @@ export function readLedger(record, edition) {
     const duplicate = keepBest(collection, card);
     if (duplicate) pending.push(duplicate);
   }
+  const filing = Array.isArray(record.filing) ? record.filing.map(normalize).filter(Boolean) : [];
   const activeCards = Array.isArray(record.activePack?.cards)
     ? record.activePack.cards.map(normalize).filter(Boolean)
     : null;
@@ -88,7 +103,7 @@ export function readLedger(record, edition) {
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
   return {
-    wallet, muted: Boolean(record.muted), collection, pending, activePack, nextId,
+    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId,
     nextCard: Number.isInteger(record.nextCard) && record.nextCard >= 0 ? record.nextCard % edition.length : 0,
   };
 }

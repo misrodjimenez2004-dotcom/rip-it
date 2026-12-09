@@ -14,13 +14,15 @@ npm run dev
 The dev server listens on port 3000. Play in landscape with touch or a mouse.
 Buy a pack and drag from the left end of the dashed line to the right.
 Follow the line closely to improve card condition. Tap a card to inspect it,
-swipe left to collect the best copy in the binder, or swipe right to queue it
-for checkout. The binder keeps the best normal and foil copy in the same
-slot. Inferior copies move to the sale tray.
+drag freely to tilt it, or swipe horizontally to sort it. Swipe right to
+queue a sale or left to stack it on the binder. Once the pack is sorted, drag
+each waiting card into the highlighted sleeve. Normal and foil copies share
+a slot. Replaced copies go to the tray, and inferior copies can be sent there
+with the filing screen's Send to Tray button.
 
 Each card independently has a 1% chance of foil. Checkout multiplies the base
 price by the condition and foil rates and rounds to the nearest cent. Your
-wallet, unfinished pack, card conditions, collection, and tray survive a
+wallet, unfinished pack, filing stack, card conditions, collection, and tray survive a
 refresh. Older known cards and queued sales migrate to Near Mint, non-foil
 copies. Saves that predate individual discoveries cannot recover card names.
 
