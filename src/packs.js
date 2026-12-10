@@ -29,22 +29,56 @@ const additions = [
   { art: 'slacker-dragon', name: 'Slacker the Sky Dragon', rarity: 'rare', baseValue: 2500 },
   { art: 'obelisk-unemployed', name: 'Obelisk the Unemployed', rarity: 'rare', baseValue: 3000 },
 ];
+const themed = [
+  { art: 'sangant', name: 'Sangan’t', rarity: 'common', baseValue: 300 },
+  { art: 'black-wifi', name: 'Witch of the Black Wi-Fi', rarity: 'common', baseValue: 400 },
+  { art: 'awkward-mask', name: 'Mask of Awkwardness', rarity: 'common', baseValue: 400 },
+  { art: 'mystic-ketchup', name: 'Mystic Ketchup', rarity: 'common', baseValue: 300 },
+  { art: 'dark-necrofailure', name: 'Dark Necrofailure', rarity: 'uncommon', baseValue: 700 },
+  { art: 'jinzos-cousin', name: 'Jinzo’s Cousin', rarity: 'uncommon', baseValue: 600 },
+  { art: 'chaos-inconvenience', name: 'Chaos Inconvenience', rarity: 'rare', baseValue: 2000 },
+  { art: 'dark-armed-chicken', name: 'Dark Armed Chicken', rarity: 'rare', baseValue: 2400 },
+  { art: 'spore-loser', name: 'Spore Loser', rarity: 'common', baseValue: 400 },
+  { art: 'dandyliont', name: 'Dandylion’t', rarity: 'common', baseValue: 500 },
+  { art: 'lonefire-broccoli', name: 'Lonefire Broccoli', rarity: 'common', baseValue: 500 },
+  { art: 'mushroom-manager', name: 'Mushroom Manager', rarity: 'common', baseValue: 600 },
+  { art: 'gigaplantain', name: 'Gigaplantain', rarity: 'uncommon', baseValue: 1000 },
+  { art: 'botanical-karen', name: 'Botanical Karen', rarity: 'uncommon', baseValue: 800 },
+  { art: 'tytannial', name: 'Tytannial, Princess of Weeds', rarity: 'rare', baseValue: 2500 },
+  { art: 'black-rose-lizard', name: 'Black Rose Lizard', rarity: 'rare', baseValue: 3100 },
+  { art: 'little-smores', name: 'Little S’mores', rarity: 'common', baseValue: 500 },
+  { art: 'flame-intern', name: 'Flame Intern', rarity: 'common', baseValue: 600 },
+  { art: 'charcoal-chihuahua', name: 'Charcoal Chihuahua', rarity: 'common', baseValue: 600 },
+  { art: 'solar-flare-pigeon', name: 'Solar Flare Pigeon', rarity: 'common', baseValue: 700 },
+  { art: 'lava-landlord', name: 'Lava Landlord', rarity: 'uncommon', baseValue: 1300 },
+  { art: 'infernal-chicken', name: 'Infernal Chicken', rarity: 'uncommon', baseValue: 1100 },
+  { art: 'ultimate-burnt-chicken', name: 'Ultimate Burnt Chicken', rarity: 'rare', baseValue: 3100 },
+  { art: 'fire-king-barbecue', name: 'Fire King Barbecue', rarity: 'rare', baseValue: 3900 },
+];
 export const SETS = [
   { name: 'Starter Set', cards: original },
   { name: 'Set 2', cards: additions.slice(0, 8) },
   { name: 'Set 3', cards: additions.slice(8) },
+  { name: 'Void', cards: themed.slice(0, 8) },
+  { name: 'Greenery', cards: themed.slice(8, 16) },
+  { name: 'Cinder', cards: themed.slice(16) },
 ];
 export const EDITION = SETS.flatMap(set => set.cards);
 
 export const PACKS = {
   starter: { id: 'starter', name: 'Starter Pack', texture: 'pack', price: 700,
-    count: 3, pattern: 'straight', foilChance: 0.01, weights: { common: 80, uncommon: 20 } },
+    sets: [0], count: 3, pattern: 'straight', foilChance: 0.01, weights: { common: 80, uncommon: 20 } },
   collector: { id: 'collector', name: 'Collector Pack', texture: 'pack-collector', price: 1500,
-    unlock: ['starter', 1], count: 4, pattern: 'wave', foilChance: 0.025, weights: { common: 60, uncommon: 35, rare: 5 } },
-  premium: { id: 'premium', name: 'Premium Pack', texture: 'pack-premium', price: 3000,
-    unlock: ['collector', 3], count: 4, pattern: 'doubleWave', foilChance: 0.04, weights: { common: 40, uncommon: 45, rare: 15 } },
-  elite: { id: 'elite', name: 'Elite Pack', texture: 'pack-elite', price: 6000,
-    unlock: ['premium', 5], count: 5, pattern: 'roundedZigzag', foilChance: 0.06, weights: { common: 20, uncommon: 50, rare: 30 } },
+    unlock: ['starter', 1], sets: [1, 2], count: 4, pattern: 'wave', foilChance: 0.025, weights: { common: 60, uncommon: 35, rare: 5 } },
+  void: { id: 'void', name: 'Void Pack', texture: 'pack-void', price: 2500,
+    unlock: ['collector', 3], sets: [3], count: 4, pattern: 'doubleWave',
+    foilChance: 0.04, weights: { common: 60, uncommon: 30, rare: 10 } },
+  greenery: { id: 'greenery', name: 'Greenery Pack', texture: 'pack-greenery', price: 4000,
+    unlock: ['void', 3], sets: [4], count: 4, pattern: 'roundedZigzag',
+    foilChance: 0.05, weights: { common: 50, uncommon: 35, rare: 15 } },
+  cinder: { id: 'cinder', name: 'Cinder Pack', texture: 'pack-cinder', price: 6000,
+    unlock: ['greenery', 3], sets: [5], count: 4, pattern: 'precisionCurve',
+    foilChance: 0.06, weights: { common: 40, uncommon: 40, rare: 20 } },
 };
 
 const rarityXP = { common: 1, uncommon: 3, rare: 8 };
@@ -76,11 +110,13 @@ export const packPrice = pack => pack.price;
 export const foilOdds = (pack, upgrades) => Math.min(1, pack.foilChance + foilBonus(upgrades));
 
 export function packOdds(pack, edition = EDITION, upgrades) {
+  const eligible = pack.sets && new Set(pack.sets.flatMap(index => SETS[index].cards.map(card => card.art)));
+  const pool = eligible ? edition.filter(card => eligible.has(card.art)) : edition;
   const count = new Map();
-  for (const card of edition) count.set(card.rarity, (count.get(card.rarity) ?? 0) + 1);
+  for (const card of pool) count.set(card.rarity, (count.get(card.rarity) ?? 0) + 1);
   const weight = rarity => Math.max(0, pack.weights[rarity] || 0) * (rarity === 'common' ? 1 : rarityBonus(upgrades));
   const total = [...count.keys()].reduce((sum, rarity) => sum + weight(rarity), 0);
-  return edition.flatMap(card => weight(card.rarity) && total
+  return pool.flatMap(card => weight(card.rarity) && total
     ? [{ ...card, probability: weight(card.rarity) / total / count.get(card.rarity) }]
     : []);
 }

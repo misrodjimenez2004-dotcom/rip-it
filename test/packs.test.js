@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EDITION, PACKS, packOdds, packPrice, pullCard } from '../src/packs.js';
+import { EDITION, PACKS, SETS, packOdds, packPrice, pullCard } from '../src/packs.js';
 import { generateCard, recordDiscovery, readLedger, resetProgress } from '../src/cards.js';
 
 test('each pack draws from its eligible rarities and advertised odds total 100%', () => {
   for (const pack of Object.values(PACKS)) {
     const odds = packOdds(pack);
-    assert.deepEqual(odds.map(card => card.art), EDITION.filter(card => pack.weights[card.rarity]).map(card => card.art));
+    const eligible = pack.sets.flatMap(index => SETS[index].cards).filter(card => pack.weights[card.rarity]);
+    assert.deepEqual(odds.map(card => card.art), eligible.map(card => card.art));
+    assert.deepEqual(packOdds(pack, EDITION, { lucky: 10 }).map(card => card.art), eligible.map(card => card.art));
+    for (const [rarity, weight] of Object.entries(pack.weights)) {
+      const actual = odds.filter(card => card.rarity === rarity).reduce((sum, card) => sum + card.probability, 0);
+      assert(Math.abs(actual - weight / 100) < 1e-10);
+    }
     assert(Math.abs(odds.reduce((total, card) => total + card.probability, 0) - 1) < 1e-10);
     let previous = 0;
     for (const card of odds) {
@@ -20,7 +26,7 @@ test('each pack draws from its eligible rarities and advertised odds total 100%'
 });
 
 test('additional rarity weights only count if eligible cards exist', () => {
-  const pack = { ...PACKS.collector, weights: { common: 55, uncommon: 45, epic: 10 } };
+  const pack = { weights: { common: 55, uncommon: 45, epic: 10 } };
   assert.deepEqual(packOdds(pack), packOdds({ weights: { common: 55, uncommon: 45 } }));
   const future = packOdds(pack, [...EDITION, { art: 'future', rarity: 'epic' }]);
   assert.equal(future.at(-1).probability, 10 / 110);
@@ -48,4 +54,23 @@ test('discoveries survive even when sold, foil history is separate and reset kee
   assert.deepEqual(readLedger(recovered, EDITION).discovered, ['tinzo']);
   assert.deepEqual(readLedger(recovered, EDITION).foilDiscovered, ['tinzo']);
   assert.deepEqual(resetProgress(recovered), { ...readLedger(null, EDITION), muted: true });
+});
+
+test('retired wrappers refund exactly once and opened cards remain sortable', () => {
+  for (const [id, price] of [['premium', 3000], ['elite', 6000]]) {
+    const old = { wallet: 800, activePack: { packId: id, cards: null },
+      packLevels: { starter: { level: 2, xp: 7 }, collector: { level: 4, xp: 12 }, [id]: { level: 3, xp: 1 } } };
+    const migrated = readLedger(old, EDITION);
+    assert.equal(migrated.wallet, 800 + price);
+    assert.equal(migrated.activePack, null);
+    assert.equal(migrated.tutorial, null);
+    assert.deepEqual(migrated.packLevels, { starter: old.packLevels.starter, collector: old.packLevels.collector });
+    assert.equal(readLedger(migrated, EDITION).wallet, 800 + price);
+    old.activePack.cards = [{ id: 7, art: 'obelisk-unemployed', condition: 96, foil: true }];
+    const opened = readLedger(old, EDITION);
+    assert.equal(opened.wallet, 800);
+    assert.equal(opened.activePack.packId, null);
+    assert.equal(opened.activePack.cards[0].id, 7);
+    assert.equal(readLedger(opened, EDITION).activePack.cards[0].art, 'obelisk-unemployed');
+  }
 });

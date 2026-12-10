@@ -19,3 +19,4 @@ layers the card placement with a coin impact.
 | New discovery | [Small Bell #2](https://freesound.org/people/steffcaffrey/sounds/452379/) by steffcaffrey |
 | GCC parcel opening | [open-cardboard-box-compartment.wav](https://freesound.org/people/newagesoup/sounds/364740/) by newagesoup |
 | Pack level-up | Pitch-shifted excerpt of Small Bell #2 with echo |
+| Title theme | Original 12-second Tiranical Games game loop |

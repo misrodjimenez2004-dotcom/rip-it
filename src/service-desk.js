@@ -54,7 +54,8 @@ export class ServiceDesk {
   update() {
     const { scene } = this;
     const idle = scene.phase === 'shop' && !scene.book.active && !scene.deskInspection;
-    GRADE.hidden = scene.phase !== 'sorting' || scene.book.active || Boolean(scene.deskInspection) || Boolean(scene.gesture);
+    const lessons = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file'];
+    GRADE.hidden = lessons.includes(scene.tutorial?.step) || scene.phase !== 'sorting' || scene.book.active || Boolean(scene.deskInspection) || Boolean(scene.gesture);
     const deliveries = scene.ledger.grading;
     const ready = deliveries.filter(item => item.remaining === 0).length;
     const orders = scene.ledger.upgradeOrders.length;
@@ -89,7 +90,10 @@ export class ServiceDesk {
       targets: this.computer, scale: 1.91, duration: 112, yoyo: true, ease: 'Sine.InOut',
       onComplete: () => {
         this.computerBusy = false;
-        if (!windowOpen()) this.upgradeShop();
+        if (!windowOpen()) {
+          if (scene.tutorial.step === 'computer') scene.tutorial.go('grading');
+          this.upgradeShop();
+        }
       },
     });
   }

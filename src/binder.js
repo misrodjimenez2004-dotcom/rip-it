@@ -207,14 +207,13 @@ export class CollectionBinder {
       this.putLabel(right, 0, -181, this.count(spread.set) + ' / ' + spread.set.cards.length + ' COLLECTED', 12);
       spread.cards.forEach((entry, i) => this.slot(i < 4 ? left : right, entry, i % 4));
     } else {
-      this.putLabel(left, 0, -156, 'RIP IT', 27);
-      this.putLabel(left, 0, -110, 'COLLECTION INDEX', 11);
-      this.putLabel(left, 0, 144, 'SET DIRECTORY', 10);
+      this.putLabel(left, 0, -174, 'COLLECTION INDEX', 13);
       this.putLabel(right, 0, -174, 'CARD SETS', 14);
-      this.sections.slice(0, 5).forEach(({ set, first }, i) => {
-        const y = -115 + i * 66;
-        this.button(right, 0, y, 194, set.name.toUpperCase(), () => this.turn(first));
-        this.putLabel(right, 0, y + 31, this.count(set) + ' / ' + set.cards.length + ' COLLECTED', 9);
+      this.sections.forEach(({ set, first }, i) => {
+        const y = -115 + (i % 3) * 94;
+        const column = i < 3 ? left : right;
+        this.button(column, 0, y, 194, set.name.toUpperCase(), () => this.turn(first));
+        this.putLabel(column, 0, y + 31, this.count(set) + ' / ' + set.cards.length + ' COLLECTED', 9);
       });
     }
 

@@ -1,13 +1,13 @@
 export const RIP_TOLERANCE = 7;
 const SPACING = 3;
-const TOLERANCES = { straight: RIP_TOLERANCE, wave: 5.6, doubleWave: 5.2, roundedZigzag: 4.8 };
+const TOLERANCES = { straight: RIP_TOLERANCE, wave: 5.6, doubleWave: 5.2, roundedZigzag: 4.8, precisionCurve: 4.5 };
 
 const PATTERNS = {
   straight: () => 0,
   wave: t => Math.sin(t * Math.PI * 2) * 11,
   doubleWave: t => Math.sin(t * Math.PI * 4) * 10,
   roundedZigzag: t => Math.atan(2.4 * Math.sin(t * Math.PI * 4)) * 8,
-  precisionCurve: t => Math.sin(t * Math.PI) * 19,
+  precisionCurve: t => Math.sin(t * Math.PI) * (20 + 9 * Math.sin(t * Math.PI * 2)),
 };
 
 export function ripPattern(bounds, kind, toleranceScale = 1) {

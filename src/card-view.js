@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { FOIL_STOPS } from './foil-spectrum.js';
 import { conditionTier } from './cards.js';
 
 export const CARD_WIDTH = 196;
@@ -6,13 +7,15 @@ export const CARD_HEIGHT = CARD_WIDTH * 502 / 374;
 
 // Keep the animated foil and major scuffs within the illustration window.
 const ART = { left: -80, right: 80, top: -73, bottom: 61 };
-const SPECTRUM = [0xe7aaba, 0xefc39b, 0xf1e8b2, 0xb6debc, 0xa3d7dc, 0xa7bce6, 0xc5addd];
-const SPECTRAL_STEPS = Array.from({ length: 21 }, (_, i) => {
-  const stop = Math.floor((i + 2) / 4);
+const SPECTRAL_STEPS = Array.from({ length: 27 }, (_, i) => {
+  const position = 0.25 + i / 26 * 0.55;
+  const stops = [[0.25, FOIL_STOPS[0][1], 0], ...FOIL_STOPS, [0.80, FOIL_STOPS.at(-1)[1], 0]];
+  const right = stops.findIndex(stop => stop[0] >= position - 1e-9);
+  const a = stops[Math.max(0, right - 1)], b = stops[right];
+  const steps = a === b ? 0 : (position - a[0]) / (b[0] - a[0]);
   const color = Phaser.Display.Color.Interpolate.ColorWithColor(
-    Phaser.Display.Color.IntegerToColor(SPECTRUM[stop]),
-    Phaser.Display.Color.IntegerToColor(SPECTRUM[stop + 1]), 4, (i + 2) % 4);
-  return Phaser.Display.Color.GetColor(color.r, color.g, color.b);
+    Phaser.Display.Color.HexStringToColor(a[1]), Phaser.Display.Color.HexStringToColor(b[1]), 1, steps);
+  return [Phaser.Display.Color.GetColor(color.r, color.g, color.b), a[2] + (b[2] - a[2]) * steps];
 });
 
 
@@ -118,11 +121,10 @@ export function drawFoil(view, now) {
   const tilt = Phaser.Math.Clamp(view.foilTilt + view.angle / 48, -1.3, 1.3);
   const lift = Phaser.Math.Clamp(view.foilLift, -1.4, 1.4);
   const slope = 0.54 + tilt * 0.19 + lift * 0.13;
-  const sweep = Math.sin(now / 1100) * 50 + lift * 56 + tilt * 26;
-  for (let i = -10; i <= 10; i++) {
-    const strength = Math.max(0, 1 - Math.abs(i) / 11);
-    spectralLine(color, sweep + i * 8, slope, 9, SPECTRAL_STEPS[i + 10], 0.07 + 0.21 * strength);
-  }
+  const sweep = Math.sin(now / 1400) * 27 + lift * 43 + tilt * 25;
+  SPECTRAL_STEPS.forEach(([hue, alpha], index) => {
+    spectralLine(color, sweep + (index - 13) * 6, slope, 6.3, hue, alpha * 0.92);
+  });
   for (let i = -3; i <= 3; i++) {
     spectralLine(gleam, sweep + i * 4 + 8, slope, 5, 0xfff7eb, 0.105 - Math.abs(i) * 0.022);
   }

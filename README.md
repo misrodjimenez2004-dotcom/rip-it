@@ -20,8 +20,8 @@ each waiting card into the highlighted sleeve. Normal and foil copies share
 a slot. Replaced copies go to the tray, and inferior copies can be sent there
 with the filing screen's Send to Tray button.
 
-Four packs draw from one 24-card collection across three binder sets.
-Starter excludes Rare cards. Each pack earns its own XP on reveal. Hold a product for about half a second
+Five themed packs draw from distinct sets in the 48-card binder.
+Each pack earns its own XP on reveal. Hold a product for about half a second
 or tap Pack Info to check its odds. A discovery counts as soon as the top card
 is revealed, even if it is sold. Grab an inspected binder card to tilt it.
 
@@ -48,14 +48,15 @@ Wrangler serves the static assets generated in `dist/`.
 
 The recorded foley is [credited here](public/audio/CREDITS.md).
 
-## First progression update
+## Themed packs and progression
 
 | Pack | Price | Cards | Cut | Unlock |
 | --- | ---: | ---: | --- | --- |
 | Starter | $7 | 3 | Straight | Available immediately |
 | Collector | $15 | 4 | Wave | Starter level 1 |
-| Premium | $30 | 4 | Double wave | Collector level 3 |
-| Elite | $60 | 5 | Rounded zigzag | Premium level 5 |
+| Void | $25 | 4 | Double wave | Collector level 3 |
+| Greenery | $40 | 4 | Rounded zigzag | Void level 3 |
+| Cinder | $60 | 4 | Curved | Greenery level 3 |
 
 Shop info uses the active Lucky Pull and Foil Finder levels.
 
@@ -75,3 +76,6 @@ award no discoveries, and do not advance grading shipments.
 Run `npm test` for the grading, cutting, upgrade, migration, and economy checks.
 The deterministic economy simulation includes ordinary sellers, skilled graders,
 collectors who keep many cards, and a low-accuracy stress case.
+
+The title opens a guided tutorial for fresh saves. Use Settings → Replay Tutorial
+to take it again on a saved desk. The tutorial can be skipped at any step.

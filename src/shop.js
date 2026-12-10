@@ -26,7 +26,7 @@ export function button(text, action) {
   return control;
 }
 
-export function openPackInfo(pack, ledger) {
+export function openPackInfo(pack, ledger, tutorial) {
   const odds = packOdds(pack, undefined, ledger.upgrades);
   const discovered = odds.filter(card => ledger.discovered.includes(card.art)).length;
   title.textContent = pack.name;
@@ -56,6 +56,10 @@ export function openPackInfo(pack, ledger) {
     const chance = element('strong', percentage.format(card.probability));
     row.append(dot, portrait, name, chance);
     list.append(row);
+  }
+  if (tutorial?.step === 'xp' && pack.id === 'starter') {
+    body.append(element('p', 'Next collection · Collector Pack unlocks at Starter Pack level 1.'),
+      button('GOT IT', () => { closeWindow(); tutorial.go('done'); }));
   }
   body.append(element('h3', 'Per-card pull odds'), list);
   showDialog();
@@ -100,7 +104,7 @@ export function bindShop(scene, signal) {
     buy.setAttribute('aria-label', 'Buy ' + pack.name);
     if (pack.id === 'starter') buy.id = 'buy-pack';
     else buy.id = 'buy-' + pack.id;
-    const info = button('PACK INFO', () => openPackInfo(pack, scene.ledger));
+    const info = button('PACK INFO', () => openPackInfo(pack, scene.ledger, scene.tutorial));
     info.classList.add('pack-info-button');
     info.setAttribute('aria-label', pack.name + ' information');
     const xp = element('div', '', 'pack-xp');
@@ -124,7 +128,7 @@ export function bindShop(scene, signal) {
         if (!hold) return;
         hold = null;
         suppress = true;
-        openPackInfo(pack, scene.ledger);
+        openPackInfo(pack, scene.ledger, scene.tutorial);
       }, 450);
     });
     product.addEventListener('pointermove', event => {
@@ -140,7 +144,7 @@ export function bindShop(scene, signal) {
   dialogClose.addEventListener('click', () => dialog.close(), { signal });
   document.querySelector('#settings').addEventListener('click', () => {
     title.textContent = 'Settings';
-    body.replaceChildren(button('RESET PROGRESS', () => {
+    body.replaceChildren(button('REPLAY TUTORIAL', () => scene.tutorial.replay()), button('RESET PROGRESS', () => {
       title.textContent = 'Reset progress?';
       body.replaceChildren(
         element('p', 'This clears your wallet, collection, discoveries, pack levels, upgrades, pending orders, grading shipments, and pending cards in this browser. Your sound setting will be kept.'),

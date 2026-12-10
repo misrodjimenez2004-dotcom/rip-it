@@ -1,10 +1,13 @@
 import { EDITION, PACKS, SETS, foilOdds, grantRevealXP, packOdds, packPrice, packProgress, packUnlocked, pullCard, unlockRequirement, xpRequired } from './packs.js';
+import { Tutorial } from './tutorial.js';
+import { perspectiveCard } from './perspective-card.js';
 import { ServiceDesk } from './service-desk.js';
 import { advanceDeliveries, canRecover, completeRecovery, submitGrading, toleranceBonus } from './progression.js';
 import { bindShop, element, gameWindow } from './shop.js';
 import Phaser from 'phaser';
 import { CollectionBinder } from './binder.js';
 import './store.css';
+import './launch.js';
 import { CARD_WIDTH, CARD_HEIGHT, createCardView, drawFoil } from './card-view.js';
 import { money, cardValue, conditionTier, generateCard, readLedger, recordDiscovery, resetProgress } from './cards.js';
 import { sortingSwipe, trackCardDrag } from './card-gesture.js';
@@ -91,6 +94,7 @@ class CollectorDesk extends Phaser.Scene {
     for (const event of ['mouseup', 'touchend', 'touchcancel']) {
       window.addEventListener(event, cancelOutsideCanvas, { signal: controls.signal });
     }
+    this.tutorial = new Tutorial(this);
     this.renderTray();
     this.renderCoverStack();
     this.restorePack();
@@ -181,6 +185,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   update(time) {
+    this.tutorial.update(time);
     for (const view of this.foilViews) {
       if (view.visible && view.parentContainer?.visible !== false) drawFoil(view, time);
     }
@@ -258,7 +263,10 @@ class CollectorDesk extends Phaser.Scene {
       lock.hidden = unlocked;
       buy.textContent = !unlocked ? 'LOCKED' : recovery ? 'RECOVERY RIP' : 'BUY PACK';
       buy.setAttribute('aria-label', recovery ? 'Start recovery rip' : 'Buy ' + pack.name);
-      buy.disabled = !unlocked || this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
+      const lesson = this.tutorial?.step;
+      const guided = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file', 'computer', 'grading', 'xp'].includes(lesson);
+      const lessonAllows = !guided || (lesson === 'buy' && pack.id === 'starter');
+      buy.disabled = !lessonAllows || !unlocked || this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
         this.ledger.filing.length > 0 || (!recovery && cost > this.ledger.wallet);
     }
     CHECKOUT.hidden = modal;
@@ -303,6 +311,7 @@ class CollectorDesk extends Phaser.Scene {
     this.phase = 'arriving';
     if (!recovery) this.ledger.wallet -= packPrice(pack);
     this.ledger.activePack = { packId: pack.id, cards: null, ...(recovery ? { recovery: true } : {}) };
+    if (!recovery && this.tutorial.step === 'buy') this.tutorial.go('rip', false);
     this.save();
     this.hint(recovery ? 'RECOVERY RIP' : pack.name.toUpperCase(), recovery ? 'Practice wrapper selected.' : pack.name + ' purchased.');
     this.play('slide', 0.64);
@@ -632,6 +641,7 @@ class CollectorDesk extends Phaser.Scene {
       });
       // The card stack and advancement are committed together, before the reveal.
       advanceDeliveries(this.ledger);
+      if (this.tutorial.step === 'rip') this.tutorial.go('inspect', false);
       this.save();
       this.cards = this.ledger.activePack.cards.map((entry, i) => this.makeCard(entry, i));
     }
@@ -811,23 +821,28 @@ class CollectorDesk extends Phaser.Scene {
     const meta = this.label(-215, -15, tier.name.toUpperCase().replace(' ', '\n') +
       '\n\n' + money(cardValue(entry)), 14, tier.color).setOrigin(0.5);
     const variant = this.label(215, -15, entry.foil ? 'FOIL' : 'NORMAL', 13, '#ffebba').setOrigin(0.5);
-    const back = this.label(0, 243, 'TAP TO PUT BACK', 13, '#fbe4ff').setOrigin(0.5);
-    root.add([shade, card, meta, variant, back]);
+    root.add([shade, card, meta, variant]);
     this.updateControls();
     this.conditionLabel?.setVisible(false);
     this.announce('Inspecting ' + CARD_NAMES.get(entry.art) + '. ' + tier.name +
       (entry.foil ? ', foil' : ', normal') + '. Value ' + money(cardValue(entry)) + '.');
     this.play('sleeve', 0.61);
     let moving = true;
+    let removePerspective;
     this.tweens.add({ targets: card, x: 0, y: 0, scale: 1.52, duration: 280, ease: 'Cubic.Out',
-      onComplete: () => { moving = false; } });
-    shade.on('pointermove', pointer => {
-      card.foilTilt = clamp((pointer.x + this.cameras.main.scrollX - root.x) / 165, -1, 1);
-      card.foilLift = clamp((pointer.y - 300) / 140, -1.35, 1.35);
+      onComplete: () => {
+        moving = false;
+        card.setVisible(false);
+        removePerspective = perspectiveCard(this, entry, () => root.x, () => root.y, CARD.w * 1.52, () => {
+          if (this.tutorial.step === 'inspect') this.tutorial.go('keep');
+        }, close);
+      },
     });
-    shade.on('pointerup', () => {
+    const close = () => {
       if (moving) return;
       moving = true;
+      removePerspective?.();
+      card.setVisible(true);
       this.play('sleeve', 0.55);
       this.tweens.add({
         targets: card, x: WORK.x - root.x, y: WORK.y - 300, scale: 1, duration: 245, ease: 'Sine.InOut',
@@ -840,7 +855,8 @@ class CollectorDesk extends Phaser.Scene {
           this.readyCard();
         },
       });
-    });
+    };
+    shade.on('pointerup', close);
   }
 
   returnCard() {
@@ -871,6 +887,12 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   sort(selling) {
+    const lesson = this.tutorial.step;
+    if (lesson === 'inspect' || lesson === 'checkout' || (lesson === 'keep' && selling) ||
+        (lesson === 'sell' && !selling)) {
+      this.returnCard();
+      return;
+    }
     this.flyCard(this.liftTopCard(), selling);
   }
 
@@ -950,6 +972,7 @@ class CollectorDesk extends Phaser.Scene {
     // Commit the whole transaction before any animation, with one storage write.
     this.ledger.pending = [];
     this.ledger.wallet += amount;
+    if (this.tutorial.step === 'checkout') this.tutorial.go('file', false);
     this.save();
     const flying = this.soldCards;
     this.soldCards = [];
@@ -1030,6 +1053,9 @@ class CollectorDesk extends Phaser.Scene {
         onComplete: () => {
           card.dropShadow.destroy();
           card.destroy();
+          const lesson = this.tutorial.step;
+          if (selling && lesson === 'sell') this.tutorial.go('checkout', false);
+          if (!selling && lesson === 'keep') this.tutorial.go('sell', false);
           if (selling) {
             this.ledger.pending.push(entry);
             this.renderTray();

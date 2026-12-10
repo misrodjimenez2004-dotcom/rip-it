@@ -60,7 +60,7 @@ export function finishFiling(ledger, id, toTray = false) {
 }
 
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, upgradeOrders: [], packLevels: {}, nextId: 1 };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, upgradeOrders: [], packLevels: {}, nextId: 1, tutorial: 'welcome' };
   if (!record) return defaults;
   const cards = new Map(edition.map(({ art, baseValue }, index) => [art, baseValue ?? PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
@@ -138,8 +138,11 @@ export function readLedger(record, edition) {
   const activeCards = Array.isArray(record.activePack?.cards)
     ? record.activePack.cards.map(normalize).filter(Boolean)
     : null;
-  const packId = Object.hasOwn(PACKS, record.activePack?.packId) ? record.activePack.packId : 'starter';
-  const activePack = record.activePack && (!activeCards || activeCards.length)
+  const retiredPrice = new Map([['premium', 3000], ['elite', 6000]]).get(record.activePack?.packId);
+  const refund = retiredPrice && !activeCards ? retiredPrice : 0;
+  const packId = Object.hasOwn(PACKS, record.activePack?.packId) ? record.activePack.packId :
+    retiredPrice || record.activePack?.packId === null ? null : 'starter';
+  const activePack = record.activePack && !refund && (!activeCards || activeCards.length)
     ? { packId, cards: activeCards, ...(record.activePack.recovery && !activeCards ? { recovery: true } : {}) } : null;
   const owned = [...collection, ...pending, ...filing, ...graded, ...grading.map(item => item.card)];
   const known = list => Array.isArray(list) ? list.filter(art => cards.has(art)) : [];
@@ -149,8 +152,11 @@ export function readLedger(record, edition) {
   const wallet = Number.isSafeInteger(record.wallet) && record.wallet >= 0 ? record.wallet :
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
+  const steps = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file',
+    'computer', 'grading', 'xp', 'done'];
+  const tutorial = steps.includes(record.tutorial) ? record.tutorial : null;
   return {
-    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades, upgradeOrders, packLevels,
+    tutorial, wallet: wallet + refund, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades, upgradeOrders, packLevels,
   };
 }
 

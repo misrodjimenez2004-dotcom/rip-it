@@ -182,6 +182,7 @@ export class BinderFiling {
     const { scene, book } = this;
     const committed = finishFiling(scene.ledger, this.entry.id, selling);
     if (committed) {
+      if (!scene.ledger.filing.length && scene.tutorial.step === 'file') scene.tutorial.go('computer', false);
       scene.save();
       scene.renderTray();
       scene.play('place', 0.5);

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#876952">
-    <title>RIP IT — Collector's Desk</title>
+    <title>RIP IT — Tiranical Games</title>
     <style>
       @font-face { font-family: DeskPixel; src: url('/art/press-start.ttf') format('truetype'); font-display: swap; }
       * { box-sizing: border-box; }
@@ -16,6 +16,19 @@
     </style>
   </head>
   <body>
+    <section id="developer-splash" aria-label="Made by Tiranical Games">
+      <p>MADE BY</p>
+      <div class="tiranical-wordmark" aria-hidden="true"><b>TIRANICAL</b><span>GAMES</span></div>
+    </section>
+    <section id="title-screen" aria-label="RIP IT title screen" hidden>
+      <div class="title-scene" aria-hidden="true"><span class="title-rip"></span><span class="title-blink"></span><span class="title-lamp"></span></div>
+      <div class="title-copy">
+        <h1>RIP IT</h1>
+        <p>JUST ONE MORE PACK…</p>
+        <button id="play-game" type="button" class="game-button">PRESS TO PLAY</button>
+      </div>
+      <button id="title-music" type="button" class="game-button" aria-pressed="false">MUSIC OFF</button>
+    </section>
     <main id="desk" aria-label="RIP IT collector's desk">
       <aside id="store" aria-label="RIP IT in-game pack shop" hidden>
         <div class="browser-bar"><span class="browser-lights" aria-hidden="true"></span><span>www.ripit.net</span></div>

@@ -1,11 +1,21 @@
+import { inspectionSpectrum } from './foil-spectrum.js';
 import { paintInspectionFace, CARD_HEIGHT, CARD_WIDTH } from './card-view.js';
 
-export function perspectiveCard(scene, record, worldX, worldY, width) {
+export function perspectiveCard(scene, record, worldX, worldY, width, onTilt, onClose) {
   const rig = document.createElement('div');
   rig.className = 'inspection-rig';
   rig.setAttribute('aria-label', 'Drag to tilt the card');
   const face = inspectionFace(scene, record);
   rig.append(face);
+  if (onClose) {
+    const close = document.createElement('button');
+    close.className = 'game-button raw-inspection-close';
+    close.type = 'button';
+    close.textContent = 'PUT CARD BACK';
+    close.addEventListener('pointerdown', event => event.stopPropagation());
+    close.addEventListener('click', onClose);
+    rig.append(close);
+  }
   scene.game.canvas.parentElement.append(rig);
 
   function layout() {
@@ -25,7 +35,7 @@ export function perspectiveCard(scene, record, worldX, worldY, width) {
   scene.scale.on('resize', layout);
   layout();
 
-  enableCardTilt(rig, face);
+  enableCardTilt(rig, face, onTilt);
 
   return () => {
     scene.scale.off('resize', layout);
@@ -44,6 +54,7 @@ export function inspectionFace(scene, record) {
   if (record.foil) {
     const reflection = document.createElement('span');
     reflection.className = 'inspection-foil';
+    reflection.style.setProperty('--spectral-stops', inspectionSpectrum);
     const stamp = document.createElement('span');
     stamp.className = 'inspection-foil-stamp';
     stamp.textContent = 'FOIL';
@@ -52,7 +63,7 @@ export function inspectionFace(scene, record) {
   return face;
 }
 
-export function enableCardTilt(rig, face) {
+export function enableCardTilt(rig, face, onTilt) {
   let drag;
   function angles(pitch, yaw) {
     face.style.transform = 'rotateX(' + pitch + 'deg) rotateY(' + yaw + 'deg)';
@@ -70,11 +81,15 @@ export function enableCardTilt(rig, face) {
     if (drag?.id !== event.pointerId) return;
     const range = Math.max(28, rig.clientWidth * 0.43);
     const angle = distance => 57 * Math.tanh(distance / range);
-    angles(-angle(event.clientY - drag.y), angle(event.clientX - drag.x));
+    const pitch = -angle(event.clientY - drag.y);
+    const yaw = angle(event.clientX - drag.x);
+    angles(pitch, yaw);
+    if (Math.hypot(pitch, yaw) > 8) drag.tilted = true;
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     rig.addEventListener(type, event => {
       if (drag?.id !== event.pointerId) return;
+      if (drag.tilted && type === 'pointerup') onTilt?.();
       drag = null;
       rig.classList.remove('grabbing');
       angles(0, 0);
