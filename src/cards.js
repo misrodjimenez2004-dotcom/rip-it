@@ -1,5 +1,5 @@
 import { UPGRADES, GRADE_RATES } from './progression.js';
-import { PACKS } from './packs.js';
+import { PACKS, xpRequired } from './packs.js';
 
 export const PACK_VALUES = [1200, 2200, 1600];
 export const FOIL_CHANCE = 0.01;
@@ -60,7 +60,7 @@ export function finishFiling(ledger, id, toTray = false) {
 }
 
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, nextId: 1 };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, upgradeOrders: [], packLevels: {}, nextId: 1 };
   if (!record) return defaults;
   const cards = new Map(edition.map(({ art, baseValue }, index) => [art, baseValue ?? PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
@@ -96,6 +96,7 @@ export function readLedger(record, edition) {
       card.certificate = item.certificate;
     }
     if (item.discovery === 'new' || item.discovery === 'foil') card.discovery = item.discovery;
+    if (item.xpAwarded === true) card.xpAwarded = true;
     return card;
   }
   const collection = [];
@@ -112,12 +113,27 @@ export function readLedger(record, edition) {
     if (!Number.isInteger(item?.required) || item.required < 3 || item.required > 6 ||
        !Number.isInteger(item.remaining) || item.remaining < 0 || item.remaining > item.required) return [];
     const card = normalize(item.card);
-    return card?.grade ? [{ card, remaining: item.remaining, required: item.required }] : [];
+    return card?.grade ? [{ card, remaining: item.remaining, required: item.required, ...(item.opened === true ? { opened: true } : {}) }] : [];
   }) : [];
   const upgrades = {};
   for (const [id, upgrade] of Object.entries(UPGRADES)) {
     const level = record.upgrades?.[id];
     if (Number.isInteger(level) && level > 0) upgrades[id] = Math.min(level, upgrade.max);
+  }
+  const upgradeOrders = [];
+  for (const order of Array.isArray(record.upgradeOrders) ? record.upgradeOrders : []) {
+    if (order && Object.hasOwn(UPGRADES, order.id) && order.level === (upgrades[order.id] ?? 0) + 1 &&
+        order.level <= UPGRADES[order.id].max && !upgradeOrders.some(item => item.id === order.id)) {
+      upgradeOrders.push({ id: order.id, level: order.level });
+    }
+  }
+  const packLevels = {};
+  for (const id of Object.keys(PACKS)) {
+    const progress = record.packLevels?.[id];
+    if (Number.isInteger(progress?.level) && progress.level >= 0 && progress.level <= 60 &&
+        Number.isFinite(progress.xp) && progress.xp >= 0 && progress.xp < xpRequired(progress.level)) {
+      packLevels[id] = { level: progress.level, xp: progress.xp };
+    }
   }
   const activeCards = Array.isArray(record.activePack?.cards)
     ? record.activePack.cards.map(normalize).filter(Boolean)
@@ -134,7 +150,7 @@ export function readLedger(record, edition) {
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
   return {
-    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades,
+    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades, upgradeOrders, packLevels,
   };
 }
 

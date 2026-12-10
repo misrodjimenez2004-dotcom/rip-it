@@ -1,7 +1,7 @@
-import { EDITION, PACKS, foilOdds, packOdds, packPrice, pullCard } from './packs.js';
+import { EDITION, PACKS, SETS, foilOdds, grantRevealXP, packOdds, packPrice, packProgress, packUnlocked, pullCard, unlockRequirement, xpRequired } from './packs.js';
 import { ServiceDesk } from './service-desk.js';
 import { advanceDeliveries, canRecover, completeRecovery, submitGrading, toleranceBonus } from './progression.js';
-import { bindShop } from './shop.js';
+import { bindShop, element, gameWindow } from './shop.js';
 import Phaser from 'phaser';
 import { CollectionBinder } from './binder.js';
 import './store.css';
@@ -19,10 +19,9 @@ const SEAM = -88;
 const RIP = { left: WORK.x - PACK.w / 2, right: WORK.x + PACK.w / 2, y: WORK.y + SEAM };
 const BINDER = { x: 803, y: 188 };
 const TRAY = { x: 803, y: 425 };
-const SETS = [{ name: 'Starter Set', cards: EDITION }];
 const CARD_IDS = new Set(SETS.flatMap(set => set.cards.map(card => card.art)));
 const CARD_NAMES = new Map(EDITION.map(card => [card.art, card.name]));
-const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil', 'discovery', 'box-open'];
+const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil', 'discovery', 'box-open', 'level-up'];
 const STATUS = document.querySelector('#status');
 const DESK = document.querySelector('#desk');
 const STORE = document.querySelector('#store');
@@ -233,13 +232,33 @@ class CollectorDesk extends Phaser.Scene {
 
   updateControls() {
     const modal = this.book.active || Boolean(this.deskInspection);
-    for (const { pack, price, buy } of this.shopControls) {
+    for (const { pack, price, buy, xp, progress, lock } of this.shopControls) {
       const recovery = pack.id === 'starter' && canRecover(this.ledger, pack.price);
       const cost = packPrice(pack);
       price.textContent = money(cost);
-      buy.textContent = recovery ? 'RECOVERY RIP' : 'BUY PACK';
+      const unlocked = packUnlocked(this.ledger, pack);
+      const { level, xp: earned } = packProgress(this.ledger, pack.id);
+      const required = xpRequired(level);
+      xp.setAttribute('aria-valuemax', required);
+      xp.setAttribute('aria-valuenow', earned);
+      const fill = xp.firstElementChild;
+      const width = (earned / required * 100) + '%';
+      if (xp.dataset.level !== undefined && Number(xp.dataset.level) < level) {
+        fill.animate([
+          { width: fill.style.width },
+          { width: '100%', offset: 0.68 },
+          { width: '100%', offset: 0.86 },
+          { width },
+        ], { duration: 750, easing: 'steps(12)' });
+      }
+      xp.dataset.level = level;
+      fill.style.width = width;
+      progress.textContent = 'LV ' + level + ' · ' + earned + ' / ' + required + ' XP';
+      lock.textContent = unlocked ? '' : 'Unlocks at ' + unlockRequirement(pack);
+      lock.hidden = unlocked;
+      buy.textContent = !unlocked ? 'LOCKED' : recovery ? 'RECOVERY RIP' : 'BUY PACK';
       buy.setAttribute('aria-label', recovery ? 'Start recovery rip' : 'Buy ' + pack.name);
-      buy.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
+      buy.disabled = !unlocked || this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
         this.ledger.filing.length > 0 || (!recovery && cost > this.ledger.wallet);
     }
     CHECKOUT.hidden = modal;
@@ -708,9 +727,24 @@ class CollectorDesk extends Phaser.Scene {
     this.conditionLabel?.destroy();
     this.conditionLabel = this.label(WORK.x, 522, tier.name.toUpperCase() + (entry.foil ? '  /  FOIL' : ''),
       11, tier.color).setOrigin(0.5).setDepth(30);
+    const earned = !entry.xpAwarded;
+    const levelUp = grantRevealXP(this.ledger, entry);
     const discovered = recordDiscovery(this.ledger, entry);
+    if (earned || discovered) this.save();
+    if (levelUp) {
+      this.play('level-up', 0.7);
+      const notice = this.label(WORK.x, 72,
+        levelUp.pack.name.toUpperCase() + '  ·  LEVEL UP!', 12, '#aeffab').setOrigin(0.5).setDepth(46);
+      this.tweens.add({ targets: notice, y: 51, alpha: 0, duration: 530, delay: 1450,
+        onComplete: () => notice.destroy() });
+      if (levelUp.unlock) {
+        const wrapper = element('img', '', 'unlock-wrapper');
+        wrapper.src = '/art/' + levelUp.unlock.texture + '.png';
+        wrapper.alt = levelUp.unlock.name;
+        gameWindow('PACK UNLOCKED', wrapper, element('p', levelUp.unlock.name + ' is now available.'));
+      }
+    }
     if (discovered) {
-      this.save();
       this.play('discovery', 0.76);
       this.announce((entry.discovery === 'foil' ? 'New foil! ' : 'New! ') + this.statusText());
     }

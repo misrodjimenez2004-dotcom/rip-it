@@ -24,9 +24,21 @@ export function buyUpgrade(ledger, id) {
   const level = levelOf(ledger.upgrades, id);
   const { max } = UPGRADES[id];
   const price = upgradePrice(id, level);
-  if (level >= max || ledger.wallet < price) return false;
+  const order = { id, level: level + 1 };
+  const queue = ledger.upgradeOrders ??= [];
+  if (level >= max || ledger.wallet < price || queue.some(item => item.id === id)) return false;
   ledger.wallet -= price;
-  ledger.upgrades[id] = level + 1;
+  queue.push(order);
+  return true;
+}
+
+export function openUpgrade(ledger, id) {
+  const index = ledger.upgradeOrders.findIndex(item => item.id === id);
+  if (index < 0) return false;
+  const order = ledger.upgradeOrders[index];
+  if (order.level !== levelOf(ledger.upgrades, id) + 1 || order.level > UPGRADES[id].max) return false;
+  ledger.upgradeOrders.splice(index, 1);
+  ledger.upgrades[id] = order.level;
   return true;
 }
 
@@ -39,8 +51,15 @@ const GRADE_RANGES = [
 ];
 export const gradeRange = condition => GRADE_RANGES.find(range => condition >= range.threshold);
 export const GRADE_RATES = [0, 75, 75, 75, 75, 100, 100, 150, 200, 300, 500];
-export const GRADE_LABELS = ['', 'Poor', 'Fair', 'Good', 'Very Good', 'Excellent', 'Excellent–Mint',
-  'Near Mint', 'Near Mint–Mint', 'Mint', 'Gem Mint'];
+export const GRADE_LABELS = ['', 'Damaged', 'Poor', 'Heavily Played', 'Lightly Played',
+  'Lightly Played', 'Near Mint', 'Near Mint', 'Mint', 'Mint', 'Gem Mint'];
+
+export function openGradingPackage(ledger, id) {
+  const item = ledger.grading.find(shipment => shipment.remaining === 0 && shipment.card.id === id);
+  if (!item || item.opened) return false;
+  item.opened = true;
+  return true;
+}
 
 export function rollGrade(condition, random = Math.random) {
   const { threshold, min, max } = gradeRange(condition);
@@ -69,7 +88,7 @@ export function advanceDeliveries(ledger) {
 }
 
 export function moveGradedCard(ledger, id, destination) {
-  const delivery = ledger.grading.findIndex(item => item.remaining === 0 && item.card.id === id);
+  const delivery = ledger.grading.findIndex(item => item.remaining === 0 && item.opened && item.card.id === id);
   const stored = ledger.graded.findIndex(card => card.id === id);
   if (delivery < 0 && (stored < 0 || destination !== 'tray')) return false;
   const card = delivery >= 0 ? ledger.grading.splice(delivery, 1)[0].card : ledger.graded.splice(stored, 1)[0];

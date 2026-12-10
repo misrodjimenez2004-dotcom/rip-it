@@ -20,8 +20,8 @@ each waiting card into the highlighted sleeve. Normal and foil copies share
 a slot. Replaced copies go to the tray, and inferior copies can be sent there
 with the filing screen's Send to Tray button.
 
-Starter and Collector packs share the same eight cards, with 1% and 4%
-independent foil chances, respectively. Hold a product for about half a second
+Four packs draw from one 24-card collection across three binder sets.
+Starter excludes Rare cards. Each pack earns its own XP on reveal. Hold a product for about half a second
 or tap Pack Info to check its odds. A discovery counts as soon as the top card
 is revealed, even if it is sold. Grab an inspected binder card to tilt it.
 
@@ -50,16 +50,22 @@ The recorded foley is [credited here](public/audio/CREDITS.md).
 
 ## First progression update
 
-Starter Packs cost $7 and use a straight cut. Collector Packs cost $25
-and use a wave cut. Both contain three cards from the same pool. The Shop
-Info panel reflects the current Lucky Pull and Foil Finder levels.
+| Pack | Price | Cards | Cut | Unlock |
+| --- | ---: | ---: | --- | --- |
+| Starter | $7 | 3 | Straight | Available immediately |
+| Collector | $15 | 4 | Wave | Starter level 1 |
+| Premium | $30 | 4 | Double wave | Collector level 3 |
+| Elite | $60 | 5 | Rounded zigzag | Premium level 5 |
 
-Tap the Ship & Rip computer to buy upgrades or check Official GCC shipments.
+Shop info uses the active Lucky Pull and Foil Finder levels.
+
+Tap the Ship & Rip computer to order upgrades or check Official GCC shipments.
+Open the desk parcel and unbox the product to apply a purchased upgrade.
 Tap Grade under a revealed card to see the $5 fee, estimated grade range, and
 current delivery requirement. Completed packs advance every open shipment
 once. A delivery still occupies a grading slot until its card is collected.
-Open the physical parcel and envelope, then keep the slab in Graded Storage
-or send it to the tray. Slabs keep the original condition and foil status.
+Open the parcel and tear the strip on each sealed GCC package. Keep the slab
+in Graded Storage or send it to the tray. Slabs keep the original condition and foil status.
 
 When the wallet is short of a Starter Pack and the sale tray, filing stack,
 and available slabs are empty, the shop offers a Recovery Rip. It restores

@@ -3,7 +3,7 @@ import { EDITION } from './packs.js';
 import { cardValue, conditionTier, money, ungradedValue } from './cards.js';
 import { enableCardTilt, inspectionFace } from './perspective-card.js';
 import { buyUpgrade, capacity, deliveryPacks, GRADE_LABELS, GRADING_FEE, gradeRange,
-  levelOf, moveGradedCard, UPGRADES, upgradePrice } from './progression.js';
+  levelOf, moveGradedCard, openGradingPackage, openUpgrade, UPGRADES, upgradePrice } from './progression.js';
 
 const NAMES = new Map(EDITION.map(card => [card.art, card.name]));
 const GRADE = document.querySelector('#grade-card');
@@ -57,10 +57,11 @@ export class ServiceDesk {
     GRADE.hidden = scene.phase !== 'sorting' || scene.book.active || Boolean(scene.deskInspection) || Boolean(scene.gesture);
     const deliveries = scene.ledger.grading;
     const ready = deliveries.filter(item => item.remaining === 0).length;
+    const orders = scene.ledger.upgradeOrders.length;
     const working = deliveries.find(item => item.remaining > 0);
-    this.progress.setText(ready ? ready + (ready === 1 ? ' GCC DELIVERY' : ' GCC DELIVERIES') :
+    this.progress.setText(orders ? orders + ' SHIP & RIP ORDER' + (orders === 1 ? '' : 'S') : ready ? ready + (ready === 1 ? ' GCC DELIVERY' : ' GCC DELIVERIES') :
       working ? (working.required - working.remaining) + '/' + working.required + ' PACKS OPENED' : '');
-    if (idle && ready && !this.parcel.visible && !this.opening) {
+    if (idle && (ready || orders) && !this.parcel.visible && !this.opening) {
       this.arriving = true;
       this.parcel.setPosition(this.parcelX + 66, -60).setTexture('shipping-box')
         .setAngle(12).setVisible(true);
@@ -73,7 +74,7 @@ export class ServiceDesk {
           scene.play('book-close', 0.44);
         },
       });
-    } else if (!ready && !this.opening) {
+    } else if (!ready && !orders && !this.opening) {
       this.parcel.setVisible(false);
     }
   }
@@ -102,19 +103,21 @@ export class ServiceDesk {
       const level = levelOf(scene.ledger.upgrades, id);
       const atMax = level >= upgrade.max;
       const price = upgradePrice(id, level);
-      const purchase = button(atMax ? 'MAX LEVEL' : 'BUY ' + money(price), () => {
+      const ordered = scene.ledger.upgradeOrders.some(order => order.id === id);
+      const purchase = button(ordered ? 'AWAITING UNBOXING' : atMax ? 'MAX LEVEL' : 'BUY ' + money(price), () => {
         if (!buyUpgrade(scene.ledger, id)) return;
-        scene.refreshRipPattern();
         scene.save();
         scene.play('register', 0.48, 1.08);
-        this.upgradeShop(upgrade.name + ' upgraded!');
+        this.upgradeShop(upgrade.name + ' ordered. Open the box on your desk.');
       });
-      purchase.disabled = atMax || scene.ledger.wallet < price;
+      purchase.disabled = ordered || atMax || scene.ledger.wallet < price;
       purchase.setAttribute('aria-label', 'Upgrade ' + upgrade.name + ' for ' + money(price));
-      const panel = group('upgrade-row',
-        element('h3', upgrade.name + ' · ' + level + ' / ' + upgrade.max),
-        element('p', 'Current  ' + upgradeEffect[id](level)),
-        element('p', atMax ? 'Fully upgraded' : 'Next  ' + upgradeEffect[id](level + 1)), purchase);
+      const panel = group('upgrade-row upgrade-product',
+        image('upgrade-' + id, upgrade.name, 'product-illustration'),
+        group('upgrade-copy',
+          element('h3', upgrade.name + ' · ' + level + ' / ' + upgrade.max),
+          element('p', 'Current  ' + upgradeEffect[id](level)),
+          element('p', atMax ? 'Fully upgraded' : 'Next  ' + upgradeEffect[id](level + 1)), purchase));
       list.append(panel);
     }
     const tabs = group('service-actions',
@@ -144,7 +147,7 @@ export class ServiceDesk {
         image('gcc-envelope', 'Official GCC envelope'),
         group('grade-facts',
           element('h3', NAMES.get(card.art)),
-          element('p', conditionTier(card.condition).name + (card.foil ? ' · Foil' : '')),
+          element('p', 'Raw condition  ' + conditionTier(card.condition).name + (card.foil ? ' · Foil' : '')),
           element('p', 'Ungraded value  ' + money(ungradedValue(card))),
           element('p', 'Grading fee  ' + money(GRADING_FEE)),
           element('p', 'Estimated grade  ' + range.min + '–' + range.max),
@@ -169,51 +172,105 @@ export class ServiceDesk {
 
   openParcel() {
     const { scene } = this;
-    if (this.opening || this.arriving || windowOpen() || scene.phase !== 'shop' ||
-        scene.book.active || scene.deskInspection || !scene.ledger.grading.some(item => item.remaining === 0)) return;
+    const available = scene.ledger.upgradeOrders.length || scene.ledger.grading.some(item => item.remaining === 0);
+    if (!available || this.opening || this.arriving || windowOpen() || scene.phase !== 'shop' ||
+        scene.book.active || scene.deskInspection) return;
     this.opening = true;
     scene.play('box-open', 0.71);
     scene.tweens.add({
       targets: this.parcel, angle: 4, scale: 1.58, duration: 180, ease: 'Cubic.Out',
       onComplete: () => {
-        this.parcel.setTexture('shipping-open').setScale(1.42).setAngle(-5);
+        this.parcel.setScale(1.42).setAngle(-5);
         this.opening = false;
-        this.envelopeWindow();
+        if (scene.phase !== 'shop' || scene.book.active || scene.deskInspection || windowOpen()) return;
+        this.parcel.setTexture('shipping-open');
+        this.deliveryWindow();
       },
     });
   }
 
-  envelopeWindow() {
-    const envelope = button('', () => {
-      if (envelope.disabled) return;
-      envelope.disabled = true;
-      envelope.classList.add('unsealing');
-      this.scene.play('page', 0.82);
-      this.scene.time.delayedCall(135, () => {
-        if (envelope.isConnected) envelope.querySelector('img').src = '/art/gcc-envelope-open.png';
-      });
-      this.scene.time.delayedCall(330, () => {
-        if (envelope.isConnected && windowOpen()) this.showNextDelivery();
-      });
-    });
-    envelope.classList.add('gcc-envelope-button');
-    envelope.setAttribute('aria-label', 'Open Official GCC envelope');
-    envelope.append(image('gcc-envelope', ''), element('strong', 'OPEN ENVELOPE'));
-    gameWindow('Official GCC · Delivery',
-      group('delivery-contents',
-        image('shipping-open', 'Opened shipping box', 'delivery-box'),
-        element('h3', 'OFFICIAL GCC'),
-        element('p', 'OFFICIAL GRADING CARD COMPANY'), envelope));
-  }
-
-  showNextDelivery() {
-    const shipment = this.scene.ledger.grading.find(item => item.remaining === 0);
-    if (!shipment) {
-      this.scene.play('place', 0.55);
+  deliveryWindow() {
+    const { scene } = this;
+    const orders = scene.ledger.upgradeOrders;
+    const shipments = scene.ledger.grading.filter(item => item.remaining === 0);
+    if (!orders.length && !shipments.length) {
+      this.parcel.setVisible(false);
       closeWindow();
       return;
     }
-    this.slabWindow(shipment.card, true);
+    const contents = group('parcel-contents');
+    for (const { id } of orders) {
+      const control = button('UNBOX ' + UPGRADES[id].name, () => this.revealUpgrade(id));
+      control.prepend(image('shipping-box', '', 'parcel-thumbnail'));
+      contents.append(control);
+    }
+    for (const shipment of shipments) {
+      const control = button(shipment.opened ? 'VIEW SLAB' : 'GCC SEALED PACKAGE', () => {
+        if (shipment.opened) this.slabWindow(shipment.card, true);
+        else this.tearPackage(shipment);
+      });
+      control.prepend(image('gcc-package', '', 'parcel-thumbnail'));
+      contents.append(control);
+    }
+    gameWindow('Desk delivery', group('delivery-contents',
+      image('shipping-open', 'Opened shipping box', 'delivery-box'), contents));
+  }
+
+  revealUpgrade(id) {
+    const { scene } = this;
+    if (!openUpgrade(scene.ledger, id)) return;
+    scene.refreshRipPattern();
+    scene.save();
+    scene.play('box-open', 0.68);
+    scene.play('discovery', 0.62);
+    gameWindow('SHIP & RIP · Delivered', group('delivery-contents',
+      image('upgrade-' + id, UPGRADES[id].name, 'unboxed-product'),
+      element('h3', UPGRADES[id].name + ' activated'),
+      element('p', upgradeEffect[id](levelOf(scene.ledger.upgrades, id))),
+      button('CONTINUE', () => this.deliveryWindow())));
+  }
+
+  tearPackage(shipment) {
+    const { scene } = this;
+    const packageArt = image('gcc-package', 'Official GCC sealed protective package', 'gcc-package');
+    const strip = element('div', 'TEAR  › › ›', 'package-strip');
+    strip.setAttribute('aria-label', 'Drag across the tearing strip from left to right');
+    const packageView = group('package-view', packageArt, strip);
+    let pointer;
+    let progress = 0;
+    strip.addEventListener('pointerdown', event => {
+      if (pointer !== undefined || progress === 1) return;
+      const rect = strip.getBoundingClientRect();
+      if (event.clientX > rect.left + rect.width * 0.28) return;
+      pointer = event.pointerId;
+      strip.setPointerCapture(pointer);
+      scene.play('crinkle', 0.55);
+    });
+    const cancel = () => {
+      if (progress === 1) return;
+      pointer = undefined;
+      progress = 0;
+      strip.style.setProperty('--tear', '0%');
+    };
+    strip.addEventListener('pointermove', event => {
+      if (event.pointerId !== pointer || progress === 1) return;
+      const rect = strip.getBoundingClientRect();
+      progress = Math.max(progress, Math.min(1, (event.clientX - rect.left) / (rect.width * 0.92)));
+      strip.style.setProperty('--tear', progress * 100 + '%');
+      if (progress < 1 || !openGradingPackage(scene.ledger, shipment.card.id)) return;
+      scene.save();
+      scene.play('tear', 0.78);
+      const seal = image('gcc-package', '', 'gcc-package-cap');
+      packageView.append(seal);
+      packageView.classList.add('torn');
+      scene.time.delayedCall(410, () => {
+        if (packageView.isConnected && windowOpen()) this.slabWindow(shipment.card, true);
+      });
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) strip.addEventListener(type, cancel);
+    gameWindow('Official GCC · Delivery', group('delivery-contents', packageView,
+      element('p', 'Slide across the strip to open the protective package.'),
+      button('BACK TO BOX', () => this.deliveryWindow())));
   }
 
   storage() {
@@ -221,7 +278,7 @@ export class ServiceDesk {
     if (!this.scene.ledger.graded.length) list.append(element('p', 'No slabs stored yet.'));
     for (const card of this.scene.ledger.graded) {
       list.append(group('upgrade-row',
-        element('h3', NAMES.get(card.art) + ' · ' + card.grade),
+        element('h3', NAMES.get(card.art) + ' · ' + card.grade + ' ' + GRADE_LABELS[card.grade]),
         element('p', card.certificate + ' · ' + money(cardValue(card))),
         button('INSPECT SLAB', () => this.slabWindow(card, false))));
     }
@@ -248,13 +305,13 @@ export class ServiceDesk {
       scene.renderTray();
       scene.save();
       scene.play('place', 0.62);
-      if (delivery) this.showNextDelivery();
+      if (delivery) this.deliveryWindow();
       else this.storage();
     };
     const details = group('grade-facts',
       element('h3', NAMES.get(card.art)),
       element('p', 'GRADE ' + card.grade + ' · ' + GRADE_LABELS[card.grade], 'grade-result'),
-      element('p', conditionTier(card.condition).name + (card.foil ? ' · Foil' : '')),
+      element('p', 'Raw condition  ' + conditionTier(card.condition).name + (card.foil ? ' · Foil' : '')),
       element('p', 'Ungraded  ' + money(ungradedValue(card))),
       element('p', 'Graded value  ' + money(cardValue(card))),
       element('p', card.certificate),

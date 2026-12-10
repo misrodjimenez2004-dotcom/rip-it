@@ -1,5 +1,6 @@
 export const RIP_TOLERANCE = 7;
 const SPACING = 3;
+const TOLERANCES = { straight: RIP_TOLERANCE, wave: 5.6, doubleWave: 5.2, roundedZigzag: 4.8 };
 
 const PATTERNS = {
   straight: () => 0,
@@ -16,7 +17,7 @@ export function ripPattern(bounds, kind, toleranceScale = 1) {
     const x = bounds.left + (bounds.right - bounds.left) * i / 40;
     return { x, y: pointAt(x) };
   });
-  return { ...bounds, points, pointAt, tolerance: (kind === 'straight' ? RIP_TOLERANCE : 5.6) * toleranceScale };
+  return { ...bounds, points, pointAt, tolerance: (TOLERANCES[kind] ?? 5.6) * toleranceScale };
 }
 
 export function ripDistance(point, pattern) {

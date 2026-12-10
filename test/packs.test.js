@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { EDITION, PACKS, packOdds, packPrice, pullCard } from '../src/packs.js';
 import { generateCard, recordDiscovery, readLedger, resetProgress } from '../src/cards.js';
 
-test('both packs share all eight cards and their advertised odds total 100%', () => {
+test('each pack draws from its eligible rarities and advertised odds total 100%', () => {
   for (const pack of Object.values(PACKS)) {
     const odds = packOdds(pack);
-    assert.deepEqual(odds.map(card => card.art), EDITION.map(card => card.art));
+    assert.deepEqual(odds.map(card => card.art), EDITION.filter(card => pack.weights[card.rarity]).map(card => card.art));
     assert(Math.abs(odds.reduce((total, card) => total + card.probability, 0) - 1) < 1e-10);
     let previous = 0;
     for (const card of odds) {
@@ -20,14 +20,14 @@ test('both packs share all eight cards and their advertised odds total 100%', ()
 });
 
 test('additional rarity weights only count if eligible cards exist', () => {
-  const pack = { ...PACKS.collector, weights: { common: 55, uncommon: 45, rare: 10 } };
-  assert.deepEqual(packOdds(pack), packOdds(PACKS.collector));
-  const future = packOdds(pack, [...EDITION, { art: 'future', rarity: 'rare' }]);
+  const pack = { ...PACKS.collector, weights: { common: 55, uncommon: 45, epic: 10 } };
+  assert.deepEqual(packOdds(pack), packOdds({ weights: { common: 55, uncommon: 45 } }));
+  const future = packOdds(pack, [...EDITION, { art: 'future', rarity: 'epic' }]);
   assert.equal(future.at(-1).probability, 10 / 110);
 });
 
 test('foil rolls are independent and selected by pack', () => {
-  const draw = pack => generateCard('pigeon', 1200, 92, 1, () => 0.025, pack.foilChance);
+  const draw = pack => generateCard('pigeon', 1200, 92, 1, () => 0.02, pack.foilChance);
   assert.equal(draw(PACKS.starter).foil, false);
   assert.equal(draw(PACKS.collector).foil, true);
   assert.equal(draw(PACKS.starter).condition, draw(PACKS.collector).condition);

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardValue, generateCard, keepBest, readLedger, recordDiscovery, resetProgress, ungradedValue } from '../src/cards.js';
-import { EDITION, PACKS, foilOdds, packOdds, pullCard } from '../src/packs.js';
+import { EDITION, PACKS, foilOdds, grantRevealXP, packOdds, packUnlocked, pullCard } from '../src/packs.js';
 import { advanceDeliveries, buyUpgrade, canRecover, capacity, completeRecovery, deliveryPacks,
-  gradeRange, moveGradedCard, rollGrade, submitGrading, toleranceBonus, UPGRADES, upgradePrice } from '../src/progression.js';
+  GRADE_LABELS, gradeRange, moveGradedCard, openGradingPackage, openUpgrade, rollGrade, submitGrading, toleranceBonus, UPGRADES, upgradePrice } from '../src/progression.js';
 import { ripPattern, scoreRip, ripColor, ripDistance } from '../src/rip.js';
 
 test('all upgrades spend cents, escalate, cap, and affect their actual mechanics', () => {
@@ -15,6 +15,10 @@ test('all upgrades spend cents, escalate, cap, and affect their actual mechanics
       assert(cost > previous);
       assert(buyUpgrade(ledger, key));
       assert.equal(ledger.wallet, before - cost);
+      assert.equal(ledger.upgrades[key] ?? 0, level);
+      assert(!buyUpgrade(ledger, key));
+      assert(openUpgrade(ledger, key));
+      assert(!openUpgrade(ledger, key));
       previous = cost;
     }
     assert.equal(ledger.upgrades[key], upgrade.max);
@@ -26,7 +30,7 @@ test('all upgrades spend cents, escalate, cap, and affect their actual mechanics
   assert.equal(toleranceBonus(ledger.upgrades), 2);
   for (const pack of Object.values(PACKS)) {
     const odds = packOdds(pack, EDITION, ledger.upgrades);
-    assert.equal(odds.length, 8);
+    assert.equal(odds.length, pack.id === 'starter' ? 20 : 24);
     assert(Math.abs(odds.reduce((sum, card) => sum + card.probability, 0) - 1) < 1e-10);
     assert(odds.find(card => card.rarity === 'uncommon').probability >
       packOdds(pack).find(card => card.rarity === 'uncommon').probability);
@@ -67,6 +71,8 @@ test('submissions deduct fees once, capacity includes ready deliveries, and resu
   assert(!submitGrading(ledger, 3, 'GCC-THIRD', () => 0.99));
   const recovered = readLedger(JSON.parse(JSON.stringify(ledger)), EDITION);
   assert.deepEqual(recovered, ledger);
+  assert(!moveGradedCard(recovered, 2, 'storage'));
+  assert(openGradingPackage(recovered, 2));
   assert(moveGradedCard(recovered, 2, 'storage'));
   assert(!moveGradedCard(recovered, 2, 'storage'));
   assert(moveGradedCard(recovered, 2, 'tray'));
@@ -120,20 +126,24 @@ test('extended simulated runs keep all strategies playable without fast max-outs
         return state / 2 ** 32;
       };
       const ledger = readLedger(null, EDITION);
-      let recoveries = 0, collector = 0, graded = 0;
-      for (let packCount = 0; packCount < 220; packCount++) {
+      let recoveries = 0, collector = 0, premium = 0, elite = 0, graded = 0;
+      for (let packCount = 0; packCount < 420; packCount++) {
         if (canRecover(ledger, PACKS.starter.price)) {
           ledger.activePack = { packId: 'starter', recovery: true };
           completeRecovery(ledger, PACKS.starter.price);
           recoveries++;
         }
-        const pack = ledger.wallet > 7000 && rand() < 0.11 ? PACKS.collector : PACKS.starter;
+        const best = Object.values(PACKS).findLast(option => packUnlocked(ledger, option) && ledger.wallet >= option.price + 1400);
+        const pack = rand() < 0.74 ? best ?? PACKS.starter : PACKS.starter;
         assert(ledger.wallet >= pack.price);
         if (pack === PACKS.collector) collector++;
+        if (pack === PACKS.premium) premium++;
+        if (pack === PACKS.elite) elite++;
         ledger.wallet -= pack.price;
         advanceDeliveries(ledger);
         for (const shipment of [...ledger.grading]) {
           if (shipment.remaining) continue;
+          openGradingPackage(ledger, shipment.card.id);
           moveGradedCard(ledger, shipment.card.id, 'tray');
           graded++;
         }
@@ -144,6 +154,7 @@ test('extended simulated runs keep all strategies playable without fast max-outs
         }) };
         while (ledger.activePack?.cards.length) {
           const card = ledger.activePack.cards[0];
+          grantRevealXP(ledger, card);
           const mayGrade = gradeCards && card.condition >= 83 && card.baseValue >= 300 && ledger.wallet > 2100;
           if (mayGrade && submitGrading(ledger, card.id, 'GCC-' + card.id, rand)) continue;
           ledger.activePack.cards.shift();
@@ -154,11 +165,11 @@ test('extended simulated runs keep all strategies playable without fast max-outs
         ledger.wallet += ledger.pending.reduce((sum, card) => sum + cardValue(card), 0);
         ledger.pending.length = 0;
         for (const key of ['steady', 'lucky', 'foil', 'capacity', 'express']) {
-          if (ledger.wallet > upgradePrice(key, ledger.upgrades[key] ?? 0) + 3500) buyUpgrade(ledger, key);
+          if (ledger.wallet > upgradePrice(key, ledger.upgrades[key] ?? 0) + 3500 && buyUpgrade(ledger, key)) openUpgrade(ledger, key);
         }
       }
-      assert(Object.entries(UPGRADES).every(([key, config]) => (ledger.upgrades[key] ?? 0) < config.max));
-      runs.push({ recoveries, collector, graded, wallet: ledger.wallet, steady: ledger.upgrades.steady ?? 0 });
+      assert((ledger.upgrades.steady ?? 0) < UPGRADES.steady.max);
+      runs.push({ recoveries, collector, premium, elite, graded, wallet: ledger.wallet, steady: ledger.upgrades.steady ?? 0 });
     }
     return Object.fromEntries(Object.keys(runs[0]).map(key => [key,
       Math.round(runs.reduce((sum, run) => sum + run[key], 0) / runs.length * 10) / 10]));
@@ -167,9 +178,55 @@ test('extended simulated runs keep all strategies playable without fast max-outs
   const skilled = simulate(rand => 92 + Math.floor(rand() * 9), 0.07, true);
   const keeper = simulate(rand => 66 + Math.floor(rand() * 23), 0.48, false);
   assert(ordinary.steady >= 1);
+  assert(ordinary.elite > 0);
   assert(skilled.graded > 20);
   const rough = simulate(rand => 20 + Math.floor(rand() * 18), 0.7, false);
   assert(keeper.steady <= ordinary.steady);
   assert(rough.recoveries > ordinary.recoveries);
-  console.log('Economy averages over 32 runs of 220 packs each', { ordinary, skilled, keeper, rough });
+  console.log('Economy averages over 32 runs of 420 packs each', { ordinary, skilled, keeper, rough });
+});
+
+test('pack XP is fractional, unique per reveal across refresh, and unlocks the next pack', () => {
+  let ledger = readLedger({ packLevels: { starter: { level: 0, xp: 99 } },
+    activePack: { packId: 'starter', cards: [item(1, 98, 'pigeon')] } }, EDITION);
+  assert(!packUnlocked(ledger, PACKS.collector));
+  const result = grantRevealXP(ledger, ledger.activePack.cards[0]);
+  assert.equal(result.unlock, PACKS.collector);
+  assert.deepEqual(ledger.packLevels.starter, { level: 1, xp: 0.5 });
+  ledger = readLedger(JSON.parse(JSON.stringify(ledger)), EDITION);
+  assert.equal(grantRevealXP(ledger, ledger.activePack.cards[0]), null);
+  assert.equal(ledger.packLevels.starter.xp, 0.5);
+  assert(packUnlocked(ledger, PACKS.collector));
+  assert(!packUnlocked(ledger, PACKS.premium));
+  assert(packOdds(PACKS.starter, EDITION, { lucky: 10 }).every(card => card.rarity !== 'rare'));
+  assert.equal(EDITION.length, 24);
+});
+
+test('grading scale and one-time unboxing persist alongside pending upgrades', () => {
+  assert.deepEqual(GRADE_LABELS.slice(1), [
+    'Damaged', 'Poor', 'Heavily Played', 'Lightly Played', 'Lightly Played',
+    'Near Mint', 'Near Mint', 'Mint', 'Mint', 'Gem Mint',
+  ]);
+  const ledger = readLedger({ grading: [{ card: { ...item(8, 54), grade: 5,
+    certificate: 'GCC-EIGHT' }, remaining: 0, required: 6 }] }, EDITION);
+  assert(buyUpgrade(ledger, 'steady'));
+  assert(openGradingPackage(ledger, 8));
+  const restored = readLedger(JSON.parse(JSON.stringify(ledger)), EDITION);
+  assert.equal(restored.upgrades.steady, undefined);
+  assert(!buyUpgrade(restored, 'steady'));
+  assert(openUpgrade(restored, 'steady'));
+  assert(!openGradingPackage(restored, 8));
+  assert.equal(restored.grading[0].card.condition, 54);
+});
+
+test('all four paths are traceable and benefit from Steady Rip', () => {
+  let previous = Infinity;
+  for (const { pattern } of Object.values(PACKS)) {
+    const bounds = { left: 0, right: 161, y: 219 };
+    const guide = ripPattern(bounds, pattern);
+    assert(guide.tolerance < previous);
+    previous = guide.tolerance;
+    assert.equal(scoreRip(guide.points.map((point, i) => ({ ...point, time: i * 25 })), guide), 100);
+    assert(ripPattern(bounds, pattern, toleranceBonus({ steady: 1 })).tolerance > guide.tolerance);
+  }
 });

@@ -99,11 +99,18 @@ export function bindShop(scene, signal) {
     });
     buy.setAttribute('aria-label', 'Buy ' + pack.name);
     if (pack.id === 'starter') buy.id = 'buy-pack';
-    else buy.id = 'buy-collector';
+    else buy.id = 'buy-' + pack.id;
     const info = button('PACK INFO', () => openPackInfo(pack, scene.ledger));
     info.classList.add('pack-info-button');
     info.setAttribute('aria-label', pack.name + ' information');
-    product.append(display, element('h2', pack.name), price, buy, info);
+    const xp = element('div', '', 'pack-xp');
+    xp.append(element('span'));
+    xp.setAttribute('role', 'progressbar');
+    xp.setAttribute('aria-valuemin', '0');
+    xp.setAttribute('aria-label', pack.name + ' experience');
+    const progress = element('p', '', 'pack-progress');
+    const lock = element('p', '', 'pack-lock');
+    product.append(display, element('h2', pack.name), price, progress, xp, lock, buy, info);
     shelf.append(product);
 
     let hold;
@@ -127,7 +134,7 @@ export function bindShop(scene, signal) {
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) product.addEventListener(type, cancel);
     product.addEventListener('contextmenu', event => event.preventDefault());
     signal.addEventListener('abort', () => { cancel(); product.remove(); }, { once: true });
-    controls.push({ pack, price, buy });
+    controls.push({ pack, price, buy, xp, progress, lock });
   }
 
   dialogClose.addEventListener('click', () => dialog.close(), { signal });
@@ -136,7 +143,7 @@ export function bindShop(scene, signal) {
     body.replaceChildren(button('RESET PROGRESS', () => {
       title.textContent = 'Reset progress?';
       body.replaceChildren(
-        element('p', 'This clears your wallet, collection, discoveries, upgrades, grading shipments, and pending cards in this browser. Your sound setting will be kept.'),
+        element('p', 'This clears your wallet, collection, discoveries, pack levels, upgrades, pending orders, grading shipments, and pending cards in this browser. Your sound setting will be kept.'),
         button('CANCEL', () => dialog.close()),
         button('YES, RESET PROGRESS', () => scene.resetOwnProgress()),
       );
