@@ -121,7 +121,7 @@ export function drawFoil(view, now) {
   const sweep = Math.sin(now / 1100) * 50 + lift * 56 + tilt * 26;
   for (let i = -10; i <= 10; i++) {
     const strength = Math.max(0, 1 - Math.abs(i) / 11);
-    spectralLine(color, sweep + i * 8, slope, 9, SPECTRAL_STEPS[i + 10], 0.06 + 0.17 * strength);
+    spectralLine(color, sweep + i * 8, slope, 9, SPECTRAL_STEPS[i + 10], 0.07 + 0.21 * strength);
   }
   for (let i = -3; i <= 3; i++) {
     spectralLine(gleam, sweep + i * 4 + 8, slope, 5, 0xfff7eb, 0.105 - Math.abs(i) * 0.022);

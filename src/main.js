@@ -1,12 +1,14 @@
-import { EDITION, PACKS, packOdds, packPrice, pullCard } from './packs.js';
+import { EDITION, PACKS, foilOdds, packOdds, packPrice, pullCard } from './packs.js';
+import { ServiceDesk } from './service-desk.js';
+import { advanceDeliveries, canRecover, completeRecovery, submitGrading, toleranceBonus } from './progression.js';
 import { bindShop } from './shop.js';
 import Phaser from 'phaser';
 import { CollectionBinder } from './binder.js';
 import './store.css';
 import { CARD_WIDTH, CARD_HEIGHT, createCardView, drawFoil } from './card-view.js';
-import { PACK_VALUES, money, cardValue, conditionTier, generateCard, readLedger, recordDiscovery, resetProgress } from './cards.js';
+import { money, cardValue, conditionTier, generateCard, readLedger, recordDiscovery, resetProgress } from './cards.js';
 import { sortingSwipe, trackCardDrag } from './card-gesture.js';
-import { RIP_TOLERANCE, ripColor, ripResult, scoreRip } from './rip.js';
+import { ripColor, ripDistance, ripPattern, ripResult, scoreRip } from './rip.js';
 
 const WIDTH = 960;
 const HEIGHT = 600;
@@ -20,7 +22,7 @@ const TRAY = { x: 803, y: 425 };
 const SETS = [{ name: 'Starter Set', cards: EDITION }];
 const CARD_IDS = new Set(SETS.flatMap(set => set.cards.map(card => card.art)));
 const CARD_NAMES = new Map(EDITION.map(card => [card.art, card.name]));
-const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil', 'discovery'];
+const CUES = ['crinkle', 'tear', 'slide', 'place', 'sell', 'page', 'sleeve', 'book-close', 'register', 'foil', 'discovery', 'box-open'];
 const STATUS = document.querySelector('#status');
 const DESK = document.querySelector('#desk');
 const STORE = document.querySelector('#store');
@@ -37,7 +39,7 @@ function savedDesk() {
 
 class CollectorDesk extends Phaser.Scene {
   preload() {
-    for (const key of ['desk', 'binder', 'tray', ...Object.values(PACKS).map(pack => pack.texture)]) {
+    for (const key of ['desk', 'binder', 'tray', 'ship-computer', 'shipping-box', 'shipping-open', 'gcc-envelope', 'gcc-envelope-open', 'gcc-slab', ...Object.values(PACKS).map(pack => pack.texture)]) {
       this.load.image(key, '/art/' + key + '.png');
     }
     for (const art of CARD_IDS) this.load.image(art, '/art/cards/' + art + '.png');
@@ -57,6 +59,7 @@ class CollectorDesk extends Phaser.Scene {
     this.book = new CollectionBinder(this, SETS);
     const controls = new AbortController();
     this.shopControls = bindShop(this, controls.signal);
+    this.service = new ServiceDesk(this, controls.signal);
     CHECKOUT.addEventListener('click', () => this.checkout(), { signal: controls.signal });
 
     this.cashLabel = this.label(0, 24, '', 18, '#fff0ce').setOrigin(1, 0);
@@ -130,7 +133,8 @@ class CollectorDesk extends Phaser.Scene {
       this.deskInspection.setX(this.inspectionX(width));
       this.deskInspectionShade.setDisplaySize(width * 0.75, HEIGHT);
     }
-    this.book.layout({ left: -margin + width * 0.25, right: -margin + width });
+    this.deskLeft = -margin + width * 0.25;
+    this.book.layout({ left: this.deskLeft, right: -margin + width });
     for (const card of this.soldCards) card.x += this.trayX - previousTrayX;
     this.layoutControls();
   }
@@ -152,6 +156,8 @@ class CollectorDesk extends Phaser.Scene {
     CHECKOUT.style.width = 172 * scale + 'px';
     CHECKOUT.style.left = x + (this.trayX - this.cameras.main.scrollX - 86) * scale + 'px';
     CHECKOUT.style.top = y + 542 * scale + 'px';
+    this.service.layout(this.deskLeft, x + (WORK.x - this.cameras.main.scrollX) * scale,
+      y + 458 * scale, scale, this.trayX);
   }
 
   label(x, y, value, size, color) {
@@ -185,7 +191,7 @@ class CollectorDesk extends Phaser.Scene {
     const pack = this.ledger.activePack;
     if (!pack) {
       if (this.ledger.filing.length) this.startFiling();
-      else this.hint('BUY A PACK TO BEGIN', 'Buy a pack to begin.');
+      else this.shopHint('BUY A PACK TO BEGIN', 'Buy a pack to begin.');
       return;
     }
     if (pack.cards) {
@@ -201,8 +207,24 @@ class CollectorDesk extends Phaser.Scene {
 
   readyPack() {
     this.phase = 'sealed';
+    this.refreshRipPattern();
     this.addTearGuide();
-    this.hint('START LEFT · FOLLOW THE LINE', 'Start at the left end and drag across the dashed line.');
+    this.hint('START LEFT · FOLLOW THE LINE', this.ledger.activePack.recovery
+      ? 'Recovery rip. Complete this practice wrapper to restore enough for a Starter Pack.'
+      : 'Start at the left end and drag across the dashed line.');
+  }
+
+  refreshRipPattern() {
+    const pack = PACKS[this.ledger.activePack?.packId];
+    if (!pack) return;
+    this.cutPattern = ripPattern(RIP, pack.pattern, toleranceBonus(this.ledger.upgrades));
+    if (this.guide) this.paintGuide();
+  }
+
+  shopHint(text, spoken) {
+    if (canRecover(this.ledger, PACKS.starter.price)) {
+      this.hint('RECOVERY RIP AVAILABLE', 'Recovery rip available. Restore your wallet to the Starter Pack price.');
+    } else this.hint(text, spoken);
   }
 
   inspectionX(width = this.scale.gameSize.width) {
@@ -212,16 +234,20 @@ class CollectorDesk extends Phaser.Scene {
   updateControls() {
     const modal = this.book.active || Boolean(this.deskInspection);
     for (const { pack, price, buy } of this.shopControls) {
-      const cost = packPrice(pack, this.ledger.wallet);
+      const recovery = pack.id === 'starter' && canRecover(this.ledger, pack.price);
+      const cost = packPrice(pack);
       price.textContent = money(cost);
+      buy.textContent = recovery ? 'RECOVERY RIP' : 'BUY PACK';
+      buy.setAttribute('aria-label', recovery ? 'Start recovery rip' : 'Buy ' + pack.name);
       buy.disabled = this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
-        this.ledger.filing.length > 0 || cost > this.ledger.wallet;
+        this.ledger.filing.length > 0 || (!recovery && cost > this.ledger.wallet);
     }
     CHECKOUT.hidden = modal;
     this.hintText.setVisible(!modal);
     this.conditionLabel?.setVisible(!modal);
     this.waitingLabel.setVisible(!this.book.active && this.ledger.filing.length > 0);
     CHECKOUT.disabled = modal || this.checkingOut || !this.ledger.pending.length;
+    this.service.update();
   }
 
   save() {
@@ -254,11 +280,12 @@ class CollectorDesk extends Phaser.Scene {
   buy(pack, productImage) {
     const control = this.shopControls.find(item => item.pack === pack);
     if (!control || control.buy.disabled) return;
+    const recovery = pack.id === 'starter' && canRecover(this.ledger, pack.price);
     this.phase = 'arriving';
-    this.ledger.wallet -= packPrice(pack, this.ledger.wallet);
-    this.ledger.activePack = { packId: pack.id, cards: null };
+    if (!recovery) this.ledger.wallet -= packPrice(pack);
+    this.ledger.activePack = { packId: pack.id, cards: null, ...(recovery ? { recovery: true } : {}) };
     this.save();
-    this.hint(pack.name.toUpperCase(), pack.name + ' purchased.');
+    this.hint(recovery ? 'RECOVERY RIP' : pack.name.toUpperCase(), recovery ? 'Practice wrapper selected.' : pack.name + ' purchased.');
     this.play('slide', 0.64);
 
     const picture = productImage.getBoundingClientRect();
@@ -303,17 +330,23 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   paintGuide(color = 0xffe2b0) {
-    const { left, right, y } = RIP;
+    const { left, right, pointAt, points, tolerance } = this.cutPattern;
     const g = this.guide.clear();
-    g.fillStyle(color, 0.18).fillRect(left, y - RIP_TOLERANCE, right - left, RIP_TOLERANCE * 2);
-    g.lineStyle(1, color, 0.46).lineBetween(left, y - RIP_TOLERANCE, right, y - RIP_TOLERANCE);
-    g.lineStyle(1, color, 0.46).lineBetween(left, y + RIP_TOLERANCE, right, y + RIP_TOLERANCE);
+    // Offset perpendicular to the same sampled path that scores the cut.
+    const edges = [-1, 1].map(side => points.map(({ x, y }) => {
+      const run = Math.min(right, x + 1) - Math.max(left, x - 1);
+      const slope = (pointAt(x + 1) - pointAt(x - 1)) / run;
+      const delta = side * tolerance / Math.hypot(1, slope);
+      return { x: x - slope * delta, y: y + delta };
+    }));
+    g.fillStyle(color, 0.20).fillPoints([...edges[0], ...edges[1].slice().reverse()], true);
+    for (const edge of edges) g.lineStyle(1, color, 0.52).strokePoints(edge);
     for (let x = left + 5; x < right - 4; x += 12) {
-      g.fillStyle(0x38253e, 0.75).fillRect(x, y - 2, 8, 4);
-      g.fillStyle(color, 0.98).fillRect(x, y - 1, 8, 3);
+      g.lineStyle(4, 0x38253e, 0.76).lineBetween(x, pointAt(x), x + 8, pointAt(x + 8));
+      g.lineStyle(2, color, 0.98).lineBetween(x, pointAt(x), x + 8, pointAt(x + 8));
     }
-    g.lineStyle(2, color, 0.93).strokeRect(left - 6, y - 5, 10, 10);
-    g.lineStyle(2, color, 0.78).lineBetween(right, y - 6, right, y + 6);
+    g.lineStyle(2, color, 0.93).strokeRect(left - 6, pointAt(left) - 5, 10, 10);
+    g.lineStyle(2, color, 0.78).lineBetween(right, pointAt(right) - 6, right, pointAt(right) + 6);
   }
 
   clearGuide() {
@@ -343,6 +376,7 @@ class CollectorDesk extends Phaser.Scene {
         Math.abs(x - WORK.x) > CARD.w / 2 + 8 ||
         Math.abs(pointer.y - WORK.y) > CARD.h / 2 + 8) return;
     this.gesture = { type: 'card', id: pointer.id, x, y: pointer.y, travel: 0 };
+    this.updateControls();
     this.play('slide', 0.34);
     card.revealTween?.stop();
     card.setScale(1).setDepth(36);
@@ -482,7 +516,7 @@ class CollectorDesk extends Phaser.Scene {
       g.tick = point.x;
     }
     if (point.x === RIP.right) {
-      this.openPack(g.edge, scoreRip(g.path, RIP));
+      this.openPack(g.edge, scoreRip(g.path, this.cutPattern));
       return;
     }
     this.redrawTear();
@@ -503,13 +537,14 @@ class CollectorDesk extends Phaser.Scene {
         ...[...flapEdge, ...intact].reverse()], true);
 
     const current = path.at(-1);
-    const color = ripColor(current.y - RIP.y);
+    const pattern = this.cutPattern;
+    const color = ripColor(ripDistance(current, pattern), pattern.tolerance);
     this.paintGuide(color);
     this.tearLine.clear();
     for (let i = 1; i < edge.length; i++) {
       const a = edge[i - 1];
       const b = edge[i];
-      this.tearLine.lineStyle(2, ripColor((a.y + b.y) / 2 - RIP.y), 0.98).lineBetween(a.x, a.y, b.x, b.y);
+      this.tearLine.lineStyle(2, ripColor(ripDistance({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, pattern), pattern.tolerance), 0.98).lineBetween(a.x, a.y, b.x, b.y);
     }
     this.tearLine.fillStyle(color, 0.95).fillRect(current.x - 3, current.y - 3, 6, 6);
   }
@@ -537,9 +572,10 @@ class CollectorDesk extends Phaser.Scene {
     const direction = 1;
     this.gesture = null;
     const pack = PACKS[this.ledger.activePack.packId];
+    const recovery = this.ledger.activePack.recovery;
     const result = ripResult(quality);
     const message = result.title + '  ' + quality + '%';
-    this.hint(pack.name.toUpperCase(), message + '. The cards are sliding out.');
+    this.hint(pack.name.toUpperCase(), message + (recovery ? '. Practice rip completed.' : '. The cards are sliding out.'));
     this.play('tear', 0.85);
     this.floatLabel(WORK.x, WORK.y - 184, message, result.color, 1480);
     if (quality >= 80) this.time.delayedCall(145, () => this.play('place', 0.30, 1.35));
@@ -565,12 +601,21 @@ class CollectorDesk extends Phaser.Scene {
       }),
     });
 
-    const odds = packOdds(pack);
-    this.ledger.activePack.cards = Array.from({ length: pack.count }, (_, index) =>
-      generateCard(pullCard(odds).art, PACK_VALUES[index % PACK_VALUES.length], quality,
-        this.ledger.nextId++, Math.random, pack.foilChance));
-    this.save();
-    this.cards = this.ledger.activePack.cards.map((entry, i) => this.makeCard(entry, i));
+    if (recovery) {
+      completeRecovery(this.ledger, PACKS.starter.price);
+      this.save();
+    } else {
+      const odds = packOdds(pack, EDITION, this.ledger.upgrades);
+      this.ledger.activePack.cards = Array.from({ length: pack.count }, () => {
+        const card = pullCard(odds);
+        return generateCard(card.art, card.baseValue, quality, this.ledger.nextId++,
+          Math.random, foilOdds(pack, this.ledger.upgrades));
+      });
+      // The card stack and advancement are committed together, before the reveal.
+      advanceDeliveries(this.ledger);
+      this.save();
+      this.cards = this.ledger.activePack.cards.map((entry, i) => this.makeCard(entry, i));
+    }
     this.time.delayedCall(155, () => {
       this.play('slide', 0.79);
       this.cards.forEach((card, i) => this.tweens.add({
@@ -589,7 +634,11 @@ class CollectorDesk extends Phaser.Scene {
           this.pack.dropShadow.destroy();
           this.pack.destroy();
           this.textures.remove(textures.base);
-          this.settleStack();
+          if (recovery) {
+            this.phase = 'shop';
+            this.hint('STARTER PACK FUNDED', 'Your wallet covers one Starter Pack.');
+            this.updateControls();
+          } else this.settleStack();
         },
       });
     });
@@ -652,6 +701,7 @@ class CollectorDesk extends Phaser.Scene {
     const value = money(cardValue(entry));
     card.foilTilt = card.foilLift = card.foilEnergy = 0;
     this.phase = 'sorting';
+    this.updateControls();
     this.hint('‹ KEEP   ·   TRAY ›  ' + value,
       CARD_NAMES.get(entry.art) + '. ' + tier.name + (entry.foil ? ', Foil' : '') +
       '. Tap to inspect, swipe left to keep or right to queue for ' + value + '.');
@@ -762,6 +812,7 @@ class CollectorDesk extends Phaser.Scene {
   returnCard() {
     const card = this.cards[0];
     this.phase = 'settling';
+    this.updateControls();
     this.tweens.add({
       targets: card, ...WORK, angle: 0, scaleX: 1, scaleY: 1,
       foilTilt: 0, foilLift: 0, foilEnergy: 0, duration: 270, ease: 'Back.Out',
@@ -773,15 +824,59 @@ class CollectorDesk extends Phaser.Scene {
     });
   }
 
-  sort(selling) {
+  liftTopCard() {
     this.conditionLabel?.destroy();
     this.conditionLabel = null;
     this.phase = 'sorting-flight';
+    this.updateControls();
     const card = this.cards.shift();
     card.discoveryBadge?.destroy();
     card.discoveryBadge = null;
     this.foilReveals.delete(card.entry.id);
-    this.flyCard(card, selling);
+    return card;
+  }
+
+  sort(selling) {
+    this.flyCard(this.liftTopCard(), selling);
+  }
+
+  sendForGrading(id) {
+    if (this.phase !== 'sorting' || this.gesture || this.cards[0]?.entry.id !== id) return false;
+    const certification = 'GCC-' + crypto.randomUUID().slice(0, 8).toUpperCase() + '-' + id.toString(36).toUpperCase();
+    if (!submitGrading(this.ledger, id, certification)) return false;
+    const card = this.liftTopCard();
+    this.save();
+    const envelope = this.add.image(WORK.x + 58, WORK.y - 12, 'gcc-envelope-open').setScale(1.35)
+      .setDepth(38).setAlpha(0).setAngle(4);
+    this.play('page', 0.63);
+    this.announce('Card submitted to Official GCC.');
+    this.tweens.add({ targets: envelope, alpha: 1, y: WORK.y + 25, duration: 230, ease: 'Cubic.Out' });
+    this.tweens.add({
+      targets: card, x: WORK.x + 58, y: WORK.y + 25, scale: 0.37, angle: 4,
+      duration: 320, ease: 'Cubic.InOut', onUpdate: () => this.syncShadow(card),
+      onComplete: () => {
+        card.dropShadow.destroy();
+        card.destroy();
+        envelope.setTexture('gcc-envelope');
+        this.play('sleeve', 0.76);
+        this.tweens.add({
+          targets: envelope, x: this.service.computer.x, y: 424, angle: -18, scale: 0.34, alpha: 0,
+          duration: 335, ease: 'Cubic.In',
+          onComplete: () => { envelope.destroy(); this.afterSort(); },
+        });
+      },
+    });
+    return true;
+  }
+
+  afterSort() {
+    if (this.cards.length) this.settleStack();
+    else if (this.ledger.filing.length) this.startFiling();
+    else {
+      this.phase = 'shop';
+      this.updateControls();
+      this.shopHint('PACK SORTED', 'Pack sorted. Buy another pack or open the binder.');
+    }
   }
 
   sparkles(x, y, count) {
@@ -801,8 +896,14 @@ class CollectorDesk extends Phaser.Scene {
     this.soldCards = this.ledger.pending.slice(-18).map((entry, index) => {
       const x = this.trayX + ((index * 27 + 24) % 96) - 48;
       const y = TRAY.y + ((index * 17) % 41) - 20;
-      return createCardView(this, entry, 48).setPosition(x, y)
-        .setAngle(((index * 29 + 17) % 47) - 23);
+      const view = entry.grade
+        ? this.add.container(0, 0, [
+          createCardView(this, entry, 30).setY(8),
+          this.add.image(0, 0, 'gcc-slab').setDisplaySize(46, 69),
+          this.label(0, -22, 'GCC ' + entry.grade, 5, '#542e56').setOrigin(0.5).setShadow(0, 0),
+        ])
+        : createCardView(this, entry, 48);
+      return view.setPosition(x, y).setAngle(((index * 29 + 17) % 47) - 23);
     });
   }
 
@@ -872,7 +973,7 @@ class CollectorDesk extends Phaser.Scene {
 
   filingClosed() {
     this.phase = 'shop';
-    this.hint('PACK SORTED', 'Filing complete. Buy another pack or open the binder.');
+    this.shopHint('PACK SORTED', 'Filing complete. Buy another pack or open the binder.');
     this.updateControls();
   }
 
@@ -907,13 +1008,7 @@ class CollectorDesk extends Phaser.Scene {
           this.save();
           this.play('place', selling ? 0.66 : 0.81);
           this.sparkles(target.x, target.y, selling ? 9 : 5);
-          if (this.cards.length) this.settleStack();
-          else if (this.ledger.filing.length) this.startFiling();
-          else {
-            this.phase = 'shop';
-            this.updateControls();
-            this.hint('PACK SORTED', 'Pack sorted. Buy another pack or open the binder.');
-          }
+          this.afterSort();
         },
       }),
     });

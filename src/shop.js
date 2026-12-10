@@ -1,4 +1,4 @@
-import { PACKS, packOdds, packPrice } from './packs.js';
+import { PACKS, foilOdds, packOdds, packPrice } from './packs.js';
 import { money } from './cards.js';
 
 const COLORS = {
@@ -12,14 +12,14 @@ const title = dialog.querySelector('h2');
 const body = dialog.querySelector('.dialog-content');
 const dialogClose = dialog.querySelector('.dialog-close');
 
-function element(tag, text, className) {
+export function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
   if (className) node.className = className;
   return node;
 }
 
-function button(text, action) {
+export function button(text, action) {
   const control = element('button', text, 'game-button');
   control.type = 'button';
   control.addEventListener('click', action);
@@ -27,12 +27,12 @@ function button(text, action) {
 }
 
 export function openPackInfo(pack, ledger) {
-  const odds = packOdds(pack);
+  const odds = packOdds(pack, undefined, ledger.upgrades);
   const discovered = odds.filter(card => ledger.discovered.includes(card.art)).length;
   title.textContent = pack.name;
   body.replaceChildren(
     element('p', money(packPrice(pack, ledger.wallet)) + '  ·  ' + pack.count + ' cards per pack', 'pack-metadata'),
-    element('p', 'Foil chance per card  ' + percentage.format(pack.foilChance)),
+    element('p', 'Foil chance per card  ' + percentage.format(foilOdds(pack, ledger.upgrades))),
     element('p', discovered + ' / ' + odds.length + ' discovered  ·  ' +
       percentage.format(discovered / odds.length) + ' complete'),
   );
@@ -66,6 +66,21 @@ function showDialog() {
   dialogClose.focus();
 }
 
+export function gameWindow(name, ...children) {
+  title.textContent = name;
+  body.replaceChildren(...children);
+  showDialog();
+  return body;
+}
+
+export function closeWindow() {
+  dialog.close();
+}
+
+export function windowOpen() {
+  return dialog.open;
+}
+
 export function bindShop(scene, signal) {
   const controls = [];
   for (const pack of Object.values(PACKS)) {
@@ -89,7 +104,7 @@ export function bindShop(scene, signal) {
     info.classList.add('pack-info-button');
     info.setAttribute('aria-label', pack.name + ' information');
     product.append(display, element('h2', pack.name), price, buy, info);
-    shelf.insertBefore(product, shelf.querySelector('.locked'));
+    shelf.append(product);
 
     let hold;
     let timer;
@@ -121,7 +136,7 @@ export function bindShop(scene, signal) {
     body.replaceChildren(button('RESET PROGRESS', () => {
       title.textContent = 'Reset progress?';
       body.replaceChildren(
-        element('p', 'This clears your wallet, collection, discoveries, and pending cards in this browser. Your sound setting will be kept.'),
+        element('p', 'This clears your wallet, collection, discoveries, upgrades, grading shipments, and pending cards in this browser. Your sound setting will be kept.'),
         button('CANCEL', () => dialog.close()),
         button('YES, RESET PROGRESS', () => scene.resetOwnProgress()),
       );

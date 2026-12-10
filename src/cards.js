@@ -1,3 +1,4 @@
+import { UPGRADES, GRADE_RATES } from './progression.js';
 import { PACKS } from './packs.js';
 
 export const PACK_VALUES = [1200, 2200, 1600];
@@ -14,7 +15,9 @@ const TIERS = [
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 export const money = cents => currency.format(cents / 100).replace(/\.00$/, '');
 export const conditionTier = condition => TIERS.find(tier => condition >= tier.min);
-export const cardValue = card => Math.round(card.baseValue * conditionTier(card.condition).rate * (card.foil ? 5 : 1) / 100);
+export const ungradedValue = card => Math.round(card.baseValue * conditionTier(card.condition).rate * (card.foil ? 5 : 1) / 100);
+
+export const cardValue = card => Math.round(ungradedValue(card) * (GRADE_RATES[card.grade] ?? 100) / 100);
 
 export function generateCard(art, baseValue, ripQuality, id, random = Math.random, foilChance = FOIL_CHANCE) {
   // Always draw foil independently, before applying condition variation.
@@ -57,14 +60,15 @@ export function finishFiling(ledger, id, toTray = false) {
 }
 
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], nextId: 1 };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, nextId: 1 };
   if (!record) return defaults;
-  const cards = new Map(edition.map(({ art }, index) => [art, PACK_VALUES[index % PACK_VALUES.length]]));
+  const cards = new Map(edition.map(({ art, baseValue }, index) => [art, baseValue ?? PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
   let nextId = Number.isSafeInteger(record.nextId) && record.nextId > 0 &&
     record.nextId < Number.MAX_SAFE_INTEGER - 1024 ? record.nextId : 1;
   // Allocate missing IDs above every saved ID, including other destinations.
-  for (const group of [record.pending, record.collection, record.filing, record.activePack?.cards]) {
+  for (const group of [record.pending, record.collection, record.filing, record.activePack?.cards, record.graded,
+    Array.isArray(record.grading) ? record.grading.map(item => item?.card) : undefined]) {
     if (!Array.isArray(group)) continue;
     for (const entry of group) {
       if (Number.isSafeInteger(entry?.id) && entry.id > 0 && entry.id < Number.MAX_SAFE_INTEGER - 1024) {
@@ -81,12 +85,16 @@ export function readLedger(record, edition) {
     if (seen.has(id)) return null;
     seen.add(id);
     nextId = Math.max(nextId, id + 1);
-    const legacyValue = Number.isSafeInteger(item.value) && item.value > 0 ? item.value * 100 : null;
-    const baseValue = PACK_VALUES.includes(item.baseValue) ? item.baseValue :
-      PACK_VALUES.includes(legacyValue) ? legacyValue : cards.get(item.art);
+    // Use the current price catalog for every saved copy without changing its identity.
+    const baseValue = cards.get(item.art);
     const hasCondition = Number.isInteger(item.condition) && item.condition >= 0 && item.condition <= 100;
     const condition = hasCondition ? item.condition : NEAR_MINT;
     const card = { id, art: item.art, baseValue, condition, foil: hasCondition && item.foil === true };
+    if (Number.isInteger(item.grade) && item.grade >= 1 && item.grade <= 10 &&
+        typeof item.certificate === 'string' && /^GCC-[A-Z0-9-]+$/.test(item.certificate)) {
+      card.grade = item.grade;
+      card.certificate = item.certificate;
+    }
     if (item.discovery === 'new' || item.discovery === 'foil') card.discovery = item.discovery;
     return card;
   }
@@ -99,13 +107,25 @@ export function readLedger(record, edition) {
     if (duplicate) pending.push(duplicate);
   }
   const filing = Array.isArray(record.filing) ? record.filing.map(normalize).filter(Boolean) : [];
+  const graded = Array.isArray(record.graded) ? record.graded.map(normalize).filter(card => card?.grade) : [];
+  const grading = Array.isArray(record.grading) ? record.grading.flatMap(item => {
+    if (!Number.isInteger(item?.required) || item.required < 3 || item.required > 6 ||
+       !Number.isInteger(item.remaining) || item.remaining < 0 || item.remaining > item.required) return [];
+    const card = normalize(item.card);
+    return card?.grade ? [{ card, remaining: item.remaining, required: item.required }] : [];
+  }) : [];
+  const upgrades = {};
+  for (const [id, upgrade] of Object.entries(UPGRADES)) {
+    const level = record.upgrades?.[id];
+    if (Number.isInteger(level) && level > 0) upgrades[id] = Math.min(level, upgrade.max);
+  }
   const activeCards = Array.isArray(record.activePack?.cards)
     ? record.activePack.cards.map(normalize).filter(Boolean)
     : null;
   const packId = Object.hasOwn(PACKS, record.activePack?.packId) ? record.activePack.packId : 'starter';
   const activePack = record.activePack && (!activeCards || activeCards.length)
-    ? { packId, cards: activeCards } : null;
-  const owned = [...collection, ...pending, ...filing];
+    ? { packId, cards: activeCards, ...(record.activePack.recovery && !activeCards ? { recovery: true } : {}) } : null;
+  const owned = [...collection, ...pending, ...filing, ...graded, ...grading.map(item => item.card)];
   const known = list => Array.isArray(list) ? list.filter(art => cards.has(art)) : [];
   const foilDiscovered = [...new Set([...known(record.foilDiscovered),
     ...owned.filter(card => card.foil).map(card => card.art)])];
@@ -114,7 +134,7 @@ export function readLedger(record, edition) {
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
   return {
-    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered,
+    wallet, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades,
   };
 }
 

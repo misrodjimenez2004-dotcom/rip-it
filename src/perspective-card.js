@@ -4,20 +4,7 @@ export function perspectiveCard(scene, record, worldX, worldY, width) {
   const rig = document.createElement('div');
   rig.className = 'inspection-rig';
   rig.setAttribute('aria-label', 'Drag to tilt the card');
-  const face = document.createElement('div');
-  face.className = 'inspection-face';
-  const surface = document.createElement('canvas');
-  surface.setAttribute('aria-hidden', 'true');
-  paintInspectionFace(scene, surface, record);
-  face.append(surface);
-  if (record.foil) {
-    const reflection = document.createElement('span');
-    reflection.className = 'inspection-foil';
-    const stamp = document.createElement('span');
-    stamp.className = 'inspection-foil-stamp';
-    stamp.textContent = 'FOIL';
-    face.append(reflection, stamp);
-  }
+  const face = inspectionFace(scene, record);
   rig.append(face);
   scene.game.canvas.parentElement.append(rig);
 
@@ -38,6 +25,34 @@ export function perspectiveCard(scene, record, worldX, worldY, width) {
   scene.scale.on('resize', layout);
   layout();
 
+  enableCardTilt(rig, face);
+
+  return () => {
+    scene.scale.off('resize', layout);
+    resize.disconnect();
+    rig.remove();
+  };
+}
+
+export function inspectionFace(scene, record) {
+  const face = document.createElement('div');
+  face.className = 'inspection-face';
+  const surface = document.createElement('canvas');
+  surface.setAttribute('aria-hidden', 'true');
+  paintInspectionFace(scene, surface, record);
+  face.append(surface);
+  if (record.foil) {
+    const reflection = document.createElement('span');
+    reflection.className = 'inspection-foil';
+    const stamp = document.createElement('span');
+    stamp.className = 'inspection-foil-stamp';
+    stamp.textContent = 'FOIL';
+    face.append(reflection, stamp);
+  }
+  return face;
+}
+
+export function enableCardTilt(rig, face) {
   let drag;
   function angles(pitch, yaw) {
     face.style.transform = 'rotateX(' + pitch + 'deg) rotateY(' + yaw + 'deg)';
@@ -66,9 +81,4 @@ export function perspectiveCard(scene, record, worldX, worldY, width) {
     });
   }
 
-  return () => {
-    scene.scale.off('resize', layout);
-    resize.disconnect();
-    rig.remove();
-  };
 }

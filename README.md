@@ -47,3 +47,25 @@ repository root, it runs `npm run build` and then `npx wrangler deploy`.
 Wrangler serves the static assets generated in `dist/`.
 
 The recorded foley is [credited here](public/audio/CREDITS.md).
+
+## First progression update
+
+Starter Packs cost $7 and use a straight cut. Collector Packs cost $25
+and use a wave cut. Both contain three cards from the same pool. The Shop
+Info panel reflects the current Lucky Pull and Foil Finder levels.
+
+Tap the Ship & Rip computer to buy upgrades or check Official GCC shipments.
+Tap Grade under a revealed card to see the $5 fee, estimated grade range, and
+current delivery requirement. Completed packs advance every open shipment
+once. A delivery still occupies a grading slot until its card is collected.
+Open the physical parcel and envelope, then keep the slab in Graded Storage
+or send it to the tray. Slabs keep the original condition and foil status.
+
+When the wallet is short of a Starter Pack and the sale tray, filing stack,
+and available slabs are empty, the shop offers a Recovery Rip. It restores
+only the amount needed for one Starter Pack. Recovery wrappers contain no cards,
+award no discoveries, and do not advance grading shipments.
+
+Run `npm test` for the grading, cutting, upgrade, migration, and economy checks.
+The deterministic economy simulation includes ordinary sellers, skilled graders,
+collectors who keep many cards, and a low-accuracy stress case.

@@ -17,3 +17,4 @@ layers the card placement with a coin impact.
 | Close binder | [Book_Page_Close_09](https://freesound.org/people/Valenspire/sounds/699324/) by Valenspire |
 | Foil discovery | [PB Bar Chimes (long)](https://freesound.org/people/petebuchwald/sounds/271355/) by petebuchwald |
 | New discovery | [Small Bell #2](https://freesound.org/people/steffcaffrey/sounds/452379/) by steffcaffrey |
+| GCC parcel opening | [open-cardboard-box-compartment.wav](https://freesound.org/people/newagesoup/sounds/364740/) by newagesoup |
