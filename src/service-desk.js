@@ -34,18 +34,13 @@ export class ServiceDesk {
     this.computer = scene.add.image(0, 493, 'ship-computer').setScale(1.72).setDepth(3)
       .setInteractive({ useHandCursor: true });
     this.computer.on('pointerup', () => this.openComputer());
-    this.parcel = scene.add.image(0, 440, 'shipping-box').setScale(1.42).setDepth(5)
-      .setVisible(false).setInteractive({ useHandCursor: true });
-    this.parcel.on('pointerup', () => this.openParcel());
     this.progress = scene.label(0, 565, '', 10, '#ffdfac').setOrigin(0.5).setDepth(4);
     GRADE.addEventListener('click', () => this.gradeDialog(), { signal });
   }
 
-  layout(left, checkoutX, checkoutY, scale, trayX) {
+  layout(left, checkoutX, checkoutY, scale) {
     this.computer.x = left + 80;
     this.progress.x = this.computer.x;
-    this.parcelX = trayX - 140;
-    if (!this.arriving && !this.opening) this.parcel.x = this.parcelX;
     GRADE.style.left = checkoutX + 'px';
     GRADE.style.top = checkoutY + 'px';
     GRADE.style.setProperty('--ui', scale + 'px');
@@ -53,31 +48,16 @@ export class ServiceDesk {
 
   update() {
     const { scene } = this;
-    const idle = scene.phase === 'shop' && !scene.book.active && !scene.deskInspection;
     const lessons = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file'];
     GRADE.hidden = lessons.includes(scene.tutorial?.step) || scene.phase !== 'sorting' || scene.book.active || Boolean(scene.deskInspection) || Boolean(scene.gesture);
     const deliveries = scene.ledger.grading;
     const ready = deliveries.filter(item => item.remaining === 0).length;
     const orders = scene.ledger.upgradeOrders.length;
     const working = deliveries.find(item => item.remaining > 0);
-    this.progress.setText(orders ? orders + ' SHIP & RIP ORDER' + (orders === 1 ? '' : 'S') : ready ? ready + (ready === 1 ? ' GCC DELIVERY' : ' GCC DELIVERIES') :
+    const waiting = scene.objects?.waiting;
+    this.progress.setText(waiting ? waiting + ' WAITING FOR SPACE' : orders ? orders + ' SHIP & RIP ORDER' + (orders === 1 ? '' : 'S') : ready ? ready + (ready === 1 ? ' GCC DELIVERY' : ' GCC DELIVERIES') :
       working ? (working.required - working.remaining) + '/' + working.required + ' PACKS OPENED' : '');
-    if (idle && (ready || orders) && !this.parcel.visible && !this.opening) {
-      this.arriving = true;
-      this.parcel.setPosition(this.parcelX + 66, -60).setTexture('shipping-box')
-        .setAngle(12).setVisible(true);
-      scene.play('page', 0.42, 0.83);
-      scene.tweens.add({
-        targets: this.parcel, x: this.parcelX, y: 440, angle: -5, duration: 480, ease: 'Back.Out',
-        onComplete: () => {
-          this.arriving = false;
-          this.parcel.x = this.parcelX;
-          scene.play('book-close', 0.44);
-        },
-      });
-    } else if (!ready && !orders && !this.opening) {
-      this.parcel.setVisible(false);
-    }
+
   }
 
   openComputer() {
@@ -174,31 +154,28 @@ export class ServiceDesk {
       button('BACK TO SHIP & RIP', () => this.upgradeShop()));
   }
 
-  openParcel() {
+  openParcel(record) {
     const { scene } = this;
-    const available = scene.ledger.upgradeOrders.length || scene.ledger.grading.some(item => item.remaining === 0);
-    if (!available || this.opening || this.arriving || windowOpen() || scene.phase !== 'shop' ||
-        scene.book.active || scene.deskInspection) return;
+    if (this.opening || windowOpen() || scene.phase !== 'shop' || scene.book.active || scene.deskInspection) return;
+    const view = scene.objects.views.get(record.id);
+    if (!view) return;
     this.opening = true;
     scene.play('box-open', 0.71);
-    scene.tweens.add({
-      targets: this.parcel, angle: 4, scale: 1.58, duration: 180, ease: 'Cubic.Out',
+    scene.tweens.add({ targets: view, scale: 1.13, duration: 110, yoyo: true, ease: 'Sine.Out',
       onComplete: () => {
-        this.parcel.setScale(1.42).setAngle(-5);
         this.opening = false;
-        if (scene.phase !== 'shop' || scene.book.active || scene.deskInspection || windowOpen()) return;
-        this.parcel.setTexture('shipping-open');
-        this.deliveryWindow();
+        if (scene.phase === 'shop' && !scene.book.active && !scene.deskInspection && !windowOpen()) {
+          this.deliveryWindow(record);
+        }
       },
     });
   }
 
-  deliveryWindow() {
+  deliveryWindow(record) {
     const { scene } = this;
-    const orders = scene.ledger.upgradeOrders;
-    const shipments = scene.ledger.grading.filter(item => item.remaining === 0);
+    const orders = scene.ledger.upgradeOrders.filter(item => record.kind === 'upgrade' && item.id === record.ref);
+    const shipments = scene.ledger.grading.filter(item => record.kind === 'grading' && item.card.id === record.ref && item.remaining === 0);
     if (!orders.length && !shipments.length) {
-      this.parcel.setVisible(false);
       closeWindow();
       return;
     }
@@ -211,12 +188,12 @@ export class ServiceDesk {
     for (const shipment of shipments) {
       const control = button(shipment.opened ? 'VIEW SLAB' : 'GCC SEALED PACKAGE', () => {
         if (shipment.opened) this.slabWindow(shipment.card, true);
-        else this.tearPackage(shipment);
+        else this.tearPackage(shipment, record);
       });
       control.prepend(image('gcc-package', '', 'parcel-thumbnail'));
       contents.append(control);
     }
-    gameWindow('Desk delivery', group('delivery-contents',
+    gameWindow(record.kind === 'grading' ? 'Official GCC delivery' : 'Ship & Rip delivery', group('delivery-contents',
       image('shipping-open', 'Opened shipping box', 'delivery-box'), contents));
   }
 
@@ -231,10 +208,10 @@ export class ServiceDesk {
       image('upgrade-' + id, UPGRADES[id].name, 'unboxed-product'),
       element('h3', UPGRADES[id].name + ' activated'),
       element('p', upgradeEffect[id](levelOf(scene.ledger.upgrades, id))),
-      button('CONTINUE', () => this.deliveryWindow())));
+      button('CONTINUE', closeWindow)));
   }
 
-  tearPackage(shipment) {
+  tearPackage(shipment, record) {
     const { scene } = this;
     const packageArt = image('gcc-package', 'Official GCC sealed protective package', 'gcc-package');
     const strip = element('div', 'TEAR  › › ›', 'package-strip');
@@ -274,7 +251,7 @@ export class ServiceDesk {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) strip.addEventListener(type, cancel);
     gameWindow('Official GCC · Delivery', group('delivery-contents', packageView,
       element('p', 'Slide across the strip to open the protective package.'),
-      button('BACK TO BOX', () => this.deliveryWindow())));
+      button('BACK TO BOX', () => this.deliveryWindow(record))));
   }
 
   storage() {
@@ -309,7 +286,7 @@ export class ServiceDesk {
       scene.renderTray();
       scene.save();
       scene.play('place', 0.62);
-      if (delivery) this.deliveryWindow();
+      if (delivery) closeWindow();
       else this.storage();
     };
     const details = group('grade-facts',

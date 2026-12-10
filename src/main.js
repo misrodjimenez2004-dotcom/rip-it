@@ -1,4 +1,5 @@
 import { EDITION, PACKS, SETS, foilOdds, grantRevealXP, packOdds, packPrice, packProgress, packUnlocked, pullCard, unlockRequirement, xpRequired } from './packs.js';
+import { DeskObjects } from './desk-objects.js';
 import { Tutorial } from './tutorial.js';
 import { perspectiveCard } from './perspective-card.js';
 import { ServiceDesk } from './service-desk.js';
@@ -62,6 +63,7 @@ class CollectorDesk extends Phaser.Scene {
     const controls = new AbortController();
     this.shopControls = bindShop(this, controls.signal);
     this.service = new ServiceDesk(this, controls.signal);
+    this.objects = new DeskObjects(this);
     CHECKOUT.addEventListener('click', () => this.checkout(), { signal: controls.signal });
 
     this.cashLabel = this.label(0, 24, '', 18, '#fff0ce').setOrigin(1, 0);
@@ -140,6 +142,7 @@ class CollectorDesk extends Phaser.Scene {
     this.book.layout({ left: this.deskLeft, right: -margin + width });
     for (const card of this.soldCards) card.x += this.trayX - previousTrayX;
     this.layoutControls();
+    this.objects.layout();
   }
 
   layoutControls() {
@@ -160,7 +163,7 @@ class CollectorDesk extends Phaser.Scene {
     CHECKOUT.style.left = x + (this.trayX - this.cameras.main.scrollX - 86) * scale + 'px';
     CHECKOUT.style.top = y + 542 * scale + 'px';
     this.service.layout(this.deskLeft, x + (WORK.x - this.cameras.main.scrollX) * scale,
-      y + 458 * scale, scale, this.trayX);
+      y + 458 * scale, scale);
   }
 
   label(x, y, value, size, color) {
@@ -226,7 +229,9 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   shopHint(text, spoken) {
-    if (canRecover(this.ledger, PACKS.starter.price)) {
+    if (this.ledger.deskObjects.some(object => object.kind === 'pack' && this.objects.views.get(object.id)?.visible)) {
+      this.hint('TAP A PACK TO OPEN', 'Choose an unopened pack on the desk.');
+    } else if (canRecover(this.ledger, PACKS.starter.price)) {
       this.hint('RECOVERY RIP AVAILABLE', 'Recovery rip available. Restore your wallet to the Starter Pack price.');
     } else this.hint(text, spoken);
   }
@@ -261,12 +266,12 @@ class CollectorDesk extends Phaser.Scene {
       progress.textContent = 'LV ' + level + ' · ' + earned + ' / ' + required + ' XP';
       lock.textContent = unlocked ? '' : 'Unlocks at ' + unlockRequirement(pack);
       lock.hidden = unlocked;
-      buy.textContent = !unlocked ? 'LOCKED' : recovery ? 'RECOVERY RIP' : 'BUY PACK';
+      buy.textContent = !unlocked ? 'LOCK' : recovery ? 'RECOVER' : 'BUY';
       buy.setAttribute('aria-label', recovery ? 'Start recovery rip' : 'Buy ' + pack.name);
       const lesson = this.tutorial?.step;
       const guided = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file', 'computer', 'grading', 'xp'].includes(lesson);
       const lessonAllows = !guided || (lesson === 'buy' && pack.id === 'starter');
-      buy.disabled = !lessonAllows || !unlocked || this.phase !== 'shop' || modal || Boolean(this.checkingOut) ||
+      buy.disabled = !lessonAllows || !unlocked || (recovery && this.phase !== 'shop') || modal || Boolean(this.checkingOut) ||
         this.ledger.filing.length > 0 || (!recovery && cost > this.ledger.wallet);
     }
     CHECKOUT.hidden = modal;
@@ -278,6 +283,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   save() {
+    this.objects.sync();
     if (!this.checkingOut) this.cashLabel.setText('WALLET ' + money(this.ledger.wallet));
     this.binderLabel.setText('BINDER  ' + new Set(this.ledger.collection.map(card => card.art)).size + '/' + CARD_IDS.size);
     this.waitingLabel.setText(this.ledger.filing.length + ' TO FILE');
@@ -308,22 +314,46 @@ class CollectorDesk extends Phaser.Scene {
     const control = this.shopControls.find(item => item.pack === pack);
     if (!control || control.buy.disabled) return;
     const recovery = pack.id === 'starter' && canRecover(this.ledger, pack.price);
-    this.phase = 'arriving';
-    if (!recovery) this.ledger.wallet -= packPrice(pack);
-    this.ledger.activePack = { packId: pack.id, cards: null, ...(recovery ? { recovery: true } : {}) };
-    if (!recovery && this.tutorial.step === 'buy') this.tutorial.go('rip', false);
-    this.save();
-    this.hint(recovery ? 'RECOVERY RIP' : pack.name.toUpperCase(), recovery ? 'Practice wrapper selected.' : pack.name + ' purchased.');
-    this.play('slide', 0.64);
-
+    if (recovery) {
+      this.activatePack(pack, { x: this.deskLeft + 55, y: 200 }, true);
+      return;
+    }
     const picture = productImage.getBoundingClientRect();
     const canvas = this.game.canvas.getBoundingClientRect();
-    const x = (picture.left + picture.width / 2 - canvas.left) * HEIGHT / canvas.height +
-      this.cameras.main.scrollX;
-    const shelf = productImage.closest('.products').getBoundingClientRect();
-    const productY = clamp(picture.top + picture.height / 2, shelf.top + 18, shelf.bottom - 18);
-    const y = (productY - canvas.top) * HEIGHT / canvas.height;
-    this.pack = this.add.image(x, y, pack.texture).setScale(1.15).setAngle(-11).setDepth(11);
+    const origin = {
+      x: (picture.left + picture.width / 2 - canvas.left) * HEIGHT / canvas.height + this.cameras.main.scrollX,
+      y: (picture.top + picture.height / 2 - canvas.top) * HEIGHT / canvas.height,
+    };
+    const record = this.objects.add('pack', pack.id, origin);
+    if (!record) {
+      this.hint('DESK FULL', 'Open a pack or collect a delivery to free a spot.');
+      return;
+    }
+    this.ledger.wallet -= packPrice(pack);
+    if (this.tutorial.step === 'buy') {
+      this.tutorial.go('rip', false);
+      this.objects.remove(record);
+      this.activatePack(pack, { ...origin, id: record.id });
+    } else {
+      this.save();
+      this.play('slide', 0.64);
+      if (this.phase === 'shop') this.hint('TAP A PACK TO OPEN', pack.name + ' is on the desk.');
+    }
+  }
+
+  selectPack(record) {
+    if (this.phase !== 'shop' || this.book.active || this.deskInspection || this.ledger.activePack) return;
+    this.objects.remove(record);
+    this.activatePack(PACKS[record.ref], record);
+  }
+
+  activatePack(pack, origin, recovery = false) {
+    this.phase = 'arriving';
+    this.ledger.activePack = { packId: pack.id, cards: null, ...(origin.id ? { id: origin.id } : {}), ...(recovery ? { recovery: true } : {}) };
+    this.save();
+    this.play('slide', 0.64);
+    this.pack = this.add.image(origin.x, origin.y, pack.texture).setScale(0.72)
+      .setAngle(origin.angle ?? -11).setDepth(11);
     this.makeShadow(this.pack);
     this.tweens.add({
       targets: this.pack, x: WORK.x, y: WORK.y, angle: 0,
@@ -383,6 +413,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   press(pointer) {
+    if (this.objects.press(pointer)) return;
     if (this.book.filing) { this.book.pressFile(pointer); return; }
     if (this.gesture || this.book.active || this.deskInspection) return;
     const x = pointer.x + this.cameras.main.scrollX;
@@ -412,6 +443,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   move(pointer) {
+    if (this.objects.move(pointer)) return;
     if (this.book.filing) { this.book.moveFile(pointer); return; }
     const gesture = this.gesture;
     if (!gesture || gesture.id !== pointer.id || !pointer.isDown) return;
@@ -451,6 +483,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   release(pointer) {
+    if (this.objects.release(pointer)) return;
     if (this.book.filing) { this.book.releaseFile(pointer); return; }
     const gesture = this.gesture;
     if (!gesture || gesture.id !== pointer.id) return;
@@ -474,6 +507,7 @@ class CollectorDesk extends Phaser.Scene {
   }
 
   cancel() {
+    this.objects?.cancel();
     this.book?.cancelFile();
     const gesture = this.gesture;
     this.gesture = null;

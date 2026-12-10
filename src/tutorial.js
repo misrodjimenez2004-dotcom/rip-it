@@ -11,7 +11,7 @@ const STEPS = {
   file: 'Finish sorting this pack, then drag the waiting card into its highlighted sleeve.',
   computer: 'Tap the Ship & Rip computer. Order upgrades there, then open the desk delivery to activate them.',
   grading: 'See how Official GCC turns high-condition cards into graded slabs.',
-  xp: 'Check Starter Pack Info. Every reveal earns XP for its pack. Starter level 1 unlocks the Collector Pack.',
+  xp: 'Hold the Starter Pack thumbnail to see its odds. Every reveal earns XP for its pack. Starter level 1 unlocks the Collector Pack.',
   done: 'Alright, you’ve got it from here. There are plenty of cards waiting to be discovered. Happy ripping!',
 };
 
@@ -46,7 +46,7 @@ export class Tutorial {
     if (!step) return;
     const target = {
       welcome: '#buy-pack', buy: '#buy-pack', checkout: '#checkout',
-      xp: '.product:first-child .pack-xp, .product:first-child .pack-info-button',
+      xp: '.product:first-child .pack-xp, .product:first-child .product-art',
     }[step];
     if (target) document.querySelectorAll(target).forEach(el => el.classList.add('tutorial-target'));
     const actions = element('div', '', 'tutorial-actions');

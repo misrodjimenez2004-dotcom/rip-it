@@ -74,3 +74,18 @@ test('retired wrappers refund exactly once and opened cards remain sortable', ()
     assert.equal(readLedger(opened, EDITION).activePack.cards[0].art, 'obelisk-unemployed');
   }
 });
+
+test('physical objects preserve unique packs, positions and delivery associations on reload', () => {
+  const pack = { id: 'desk-2', kind: 'pack', ref: 'void', x: 320, y: 180, angle: -4 };
+  const box = { id: 'desk-4', kind: 'upgrade', ref: 'steady', x: 618, y: 208, angle: 3 };
+  const ledger = readLedger({
+    wallet: 3500,
+    activePack: { id: 'desk-1', packId: 'starter', cards: null },
+    deskObjects: [pack, box, { ...pack, id: 'desk-3', ref: 'collector', y: 300 }],
+    upgradeOrders: [{ id: 'steady', level: 1 }],
+  }, EDITION);
+  assert.equal(ledger.activePack.id, 'desk-1');
+  assert.equal(ledger.nextDeskId, 5);
+  assert.deepEqual(ledger.deskObjects, [pack, box, { ...pack, id: 'desk-3', ref: 'collector', y: 300 }]);
+  assert.deepEqual(readLedger(JSON.parse(JSON.stringify(ledger)), EDITION), ledger);
+});

@@ -97,7 +97,7 @@ export function moveGradedCard(ledger, id, destination) {
 }
 
 export function canRecover(ledger, starterPrice) {
-  return ledger.wallet < starterPrice && !ledger.activePack && !ledger.pending.length &&
+  return ledger.wallet < starterPrice && !ledger.deskObjects?.some(object => object.kind === 'pack') && !ledger.activePack && !ledger.pending.length &&
     !ledger.filing.length && !ledger.graded.length && !ledger.grading.some(item => item.remaining === 0);
 }
 

@@ -192,12 +192,6 @@
 
 .store-brand #settings { margin-top: 2px; padding: 6px 8px; font-size: max(7px, calc(8 * var(--ui))); }
 .game-button { font: 10px DeskPixel, monospace; background: #d7c4df; color: #382d49; border: 2px solid #59486b; cursor: pointer; }
-.product .pack-info-button {
-  background: #e7d8ed; border-color: #95849a; color: #493a58;
-  box-shadow: none; min-height: 25px; margin-top: 6px;
-  font-size: max(7px, calc(8 * var(--ui)));
-}
-.product .pack-info-button:active:not(:disabled) { background: #d6c5e0; }
 #game-dialog {
   width: min(93vw, 660px);
   max-height: 92dvh;
@@ -366,7 +360,7 @@
   background: center / 100% 100% no-repeat url('/art/title-desk.png');
   image-rendering: pixelated; }
 .title-scene::after { position: absolute; inset: 0; content: ''; background: linear-gradient(90deg,#21132bc4, transparent 67%); }
-.title-lamp { position: absolute; inset: 0; background: radial-gradient(ellipse at 75% 72%, #ffc36e27, transparent 48%);
+.title-lamp { position: absolute; inset: 0; background: radial-gradient(ellipse at 51% 47%, #ffc36e27, transparent 48%);
   mix-blend-mode: screen; animation: title-lamp 5.8s ease-in-out infinite alternate; }
 @keyframes title-lamp { to { opacity: .42; } }
 .title-copy { position: absolute; top: 50%; left: max(6%, env(safe-area-inset-left)); transform: translateY(-50%);
@@ -384,9 +378,52 @@
 .title-blink { opacity: 0; background-image: url('/art/title-blink.png'); animation: title-blink 6.8s step-end infinite; }
 @keyframes title-blink { 48%, 83% { opacity: 1; } 50%, 85% { opacity: 0; } }
 .title-rip { background-image: url('/art/title-desk.png');
-  clip-path: polygon(54% 36%, 63% 30%, 69% 34%, 68% 44%, 71% 47%, 69% 53%, 63% 48%, 59% 51%, 53% 53%, 50% 47%);
+  clip-path: polygon(55% 41%, 64% 34%, 71% 41%, 70% 45%, 73% 47%, 72% 57%, 67% 65%, 62% 68%, 60% 62%, 52% 58%, 49% 52%);
   animation: title-rip 5.4s ease-in-out infinite; }
 @keyframes title-rip { 41%, 47% { transform: translate(-.34%, -.48%); } 44%, 50% { transform: translate(.24%, .18%); } }
 @media (prefers-reduced-motion: reduce) { .title-blink, .title-rip { animation: none; } }
 
 .raw-inspection-close { position: absolute; top: calc(100% + 12px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
+
+#store .store-brand { padding: calc(8 * var(--ui)) 0; gap: 4px; }
+#store .store-brand strong { font-size: max(13px, calc(20 * var(--ui))); }
+#store .store-brand span { display: none; }
+#store .shelf-label { padding: 5px 7px; }
+.products {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  align-content: stretch;
+  gap: 3px;
+  overflow: hidden;
+  padding: 4px;
+  touch-action: manipulation;
+}
+.product {
+  grid-template-columns: clamp(22px, calc(39 * var(--ui)), 42px) minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: stretch;
+  text-align: left;
+  gap: clamp(3px, calc(6 * var(--ui)), 8px);
+  padding: 2px 3px;
+  min-height: 0;
+  box-shadow: none;
+  touch-action: manipulation;
+}
+.product-art { height: 100%; min-height: 0; background: none; border: 0; cursor: help; }
+.product img { max-height: 92%; height: clamp(24px, calc(63 * var(--ui)), 62px); max-width: 100%; object-fit: contain; }
+.product h2, .product p { margin: 0; font-size: clamp(6px, calc(10 * var(--ui)), 11px); line-height: 1.32; }
+.product h2 { color: #473252; }
+.product .pack-lock { font: 700 clamp(8px, calc(12 * var(--ui)), 13px)/1.1 system-ui; }
+.product .pack-xp { height: 4px; margin: 2px 0; }
+.product .game-button { width: auto; min-height: 25px; padding: 2px 3px; font-size: clamp(6px, calc(9 * var(--ui)), 10px); }
+
+.title-breath {
+  position: absolute; inset: 0; background: center / 100% 100% url('/art/title-desk.png');
+  mask-image: radial-gradient(ellipse 16% 26% at 83% 58%, #000 45%, transparent 88%);
+  transform-origin: 77% 71%; animation: title-breath 4.7s ease-in-out infinite;
+}
+@keyframes title-breath { 50% { transform: translateY(-.23%) scale(1.008, 1.016); } }
+@media (prefers-reduced-motion: reduce) { .title-breath { animation: none; } }
+
+.product .pack-progress { font-size: clamp(6px, calc(8 * var(--ui)), 10px); }

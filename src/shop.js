@@ -97,16 +97,22 @@ export function bindShop(scene, signal) {
     display.append(art);
     const price = element('p', '', 'product-price');
     let suppress = false;
+    let buyingSince = null;
     const buy = button('BUY PACK', () => {
-      if (suppress || dialog.open) return;
+      if (suppress || dialog.open) { suppress = false; return; }
       scene.buy(pack, art);
+    });
+    buy.addEventListener('pointerdown', () => {
+      buyingSince = performance.now();
+      suppress = false;
+    });
+    buy.addEventListener('pointerup', () => {
+      if (buyingSince !== null && performance.now() - buyingSince >= 450) suppress = true;
+      buyingSince = null;
     });
     buy.setAttribute('aria-label', 'Buy ' + pack.name);
     if (pack.id === 'starter') buy.id = 'buy-pack';
     else buy.id = 'buy-' + pack.id;
-    const info = button('PACK INFO', () => openPackInfo(pack, scene.ledger, scene.tutorial));
-    info.classList.add('pack-info-button');
-    info.setAttribute('aria-label', pack.name + ' information');
     const xp = element('div', '', 'pack-xp');
     xp.append(element('span'));
     xp.setAttribute('role', 'progressbar');
@@ -114,20 +120,29 @@ export function bindShop(scene, signal) {
     xp.setAttribute('aria-label', pack.name + ' experience');
     const progress = element('p', '', 'pack-progress');
     const lock = element('p', '', 'pack-lock');
-    product.append(display, element('h2', pack.name), price, progress, xp, lock, buy, info);
+    display.tabIndex = 0;
+    display.setAttribute('aria-label', 'Hold for ' + pack.name + ' information');
+    display.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.repeat) return;
+      event.preventDefault();
+      openPackInfo(pack, scene.ledger, scene.tutorial);
+    });
+    const summary = element('div', '', 'product-summary');
+    summary.append(element('h2', pack.name), price, progress, xp, lock);
+    product.append(display, summary, buy);
     shelf.append(product);
 
     let hold;
     let timer;
     const cancel = () => { clearTimeout(timer); hold = null; };
     product.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || hold) return;
+      if (event.button !== 0 || hold || event.target.closest('button')) return;
       suppress = false;
       hold = { id: event.pointerId, x: event.clientX, y: event.clientY };
       timer = setTimeout(() => {
         if (!hold) return;
         hold = null;
-        suppress = true;
         openPackInfo(pack, scene.ledger, scene.tutorial);
       }, 450);
     });

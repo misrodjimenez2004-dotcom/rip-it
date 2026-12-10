@@ -12,7 +12,7 @@ npm run dev
 ```
 
 The dev server listens on port 3000. Play in landscape with touch or a mouse.
-Buy a pack and drag from the left end of the dashed line to the right.
+Buy a pack, tap it on the desk, and drag from the left end of the dashed line to the right.
 Follow the line closely to improve card condition. Tap a card to inspect it,
 drag freely to tilt it, or swipe horizontally to sort it. Swipe right to
 queue a sale or left to stack it on the binder. Once the pack is sorted, drag
@@ -22,7 +22,7 @@ with the filing screen's Send to Tray button.
 
 Five themed packs draw from distinct sets in the 48-card binder.
 Each pack earns its own XP on reveal. Hold a product for about half a second
-or tap Pack Info to check its odds. A discovery counts as soon as the top card
+to check its odds. A discovery counts as soon as the top card
 is revealed, even if it is sold. Grab an inspected binder card to tilt it.
 
 Open Settings → Reset Progress and confirm to restore this browser's $90
@@ -58,7 +58,10 @@ The recorded foley is [credited here](public/audio/CREDITS.md).
 | Greenery | $40 | 4 | Rounded zigzag | Void level 3 |
 | Cinder | $60 | 4 | Curved | Greenery level 3 |
 
-Shop info uses the active Lucky Pull and Foil Finder levels.
+Hold a product thumbnail for pack odds, including active Lucky Pull and
+Foil Finder levels. Unopened packs and individual GCC and Ship & Rip boxes
+can share the desk. Drag to reposition them, or tap an item to open it.
+A full desk blocks new pack purchases and holds deliveries until space frees up.
 
 Tap the Ship & Rip computer to order upgrades or check Official GCC shipments.
 Open the desk parcel and unbox the product to apply a purchased upgrade.

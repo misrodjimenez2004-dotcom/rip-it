@@ -60,7 +60,7 @@ export function finishFiling(ledger, id, toTray = false) {
 }
 
 export function readLedger(record, edition) {
-  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, upgradeOrders: [], packLevels: {}, nextId: 1, tutorial: 'welcome' };
+  const defaults = { wallet: 9000, muted: false, collection: [], pending: [], filing: [], activePack: null, discovered: [], foilDiscovered: [], grading: [], graded: [], upgrades: {}, upgradeOrders: [], packLevels: {}, nextId: 1, nextDeskId: 1, deskObjects: [], tutorial: 'welcome' };
   if (!record) return defaults;
   const cards = new Map(edition.map(({ art, baseValue }, index) => [art, baseValue ?? PACK_VALUES[index % PACK_VALUES.length]]));
   const seen = new Set();
@@ -143,7 +143,7 @@ export function readLedger(record, edition) {
   const packId = Object.hasOwn(PACKS, record.activePack?.packId) ? record.activePack.packId :
     retiredPrice || record.activePack?.packId === null ? null : 'starter';
   const activePack = record.activePack && !refund && (!activeCards || activeCards.length)
-    ? { packId, cards: activeCards, ...(record.activePack.recovery && !activeCards ? { recovery: true } : {}) } : null;
+    ? { packId, cards: activeCards, ...(/^desk-[1-9]\d*$/.test(record.activePack.id) ? { id: record.activePack.id } : {}), ...(record.activePack.recovery && !activeCards ? { recovery: true } : {}) } : null;
   const owned = [...collection, ...pending, ...filing, ...graded, ...grading.map(item => item.card)];
   const known = list => Array.isArray(list) ? list.filter(art => cards.has(art)) : [];
   const foilDiscovered = [...new Set([...known(record.foilDiscovered),
@@ -152,11 +152,23 @@ export function readLedger(record, edition) {
   const wallet = Number.isSafeInteger(record.wallet) && record.wallet >= 0 ? record.wallet :
     Number.isSafeInteger(record.credits) && record.credits >= 0 &&
     record.credits <= Number.MAX_SAFE_INTEGER / 100 ? record.credits * 100 : defaults.wallet;
+  const deskObjects = [];
+  for (const object of Array.isArray(record.deskObjects) ? record.deskObjects : []) {
+    if (!object || !/^desk-[1-9]\d*$/.test(object.id) || deskObjects.some(saved => saved.id === object.id) ||
+        ![object.x, object.y, object.angle].every(Number.isFinite)) continue;
+    const valid = object.kind === 'pack' ? Object.hasOwn(PACKS, object.ref) :
+      object.kind === 'grading' ? grading.some(item => item.remaining === 0 && item.card.id === object.ref) :
+      object.kind === 'upgrade' && upgradeOrders.some(item => item.id === object.ref);
+    if (valid) deskObjects.push({ id: object.id, kind: object.kind, ref: object.ref,
+      x: object.x, y: object.y, angle: object.angle });
+  }
+  const nextDeskId = Math.max(1, Number.isSafeInteger(record.nextDeskId) ? record.nextDeskId : 1,
+    ...deskObjects.map(object => Number(object.id.slice(5)) + 1));
   const steps = ['welcome', 'buy', 'rip', 'inspect', 'keep', 'sell', 'checkout', 'file',
     'computer', 'grading', 'xp', 'done'];
   const tutorial = steps.includes(record.tutorial) ? record.tutorial : null;
   return {
-    tutorial, wallet: wallet + refund, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades, upgradeOrders, packLevels,
+    deskObjects, nextDeskId, tutorial, wallet: wallet + refund, muted: Boolean(record.muted), collection, pending, filing, activePack, nextId, discovered, foilDiscovered, grading, graded, upgrades, upgradeOrders, packLevels,
   };
 }
 
