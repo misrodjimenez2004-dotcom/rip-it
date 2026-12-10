@@ -82,3 +82,8 @@ collectors who keep many cards, and a low-accuracy stress case.
 
 The title opens a guided tutorial for fresh saves. Use Settings → Replay Tutorial
 to take it again on a saved desk. The tutorial can be skipped at any step.
+
+The 48 collectible identities retain their save keys. Native 64 × 64 creature sprites
+and the four reusable artwork backgrounds live in `art-source/`. The game serves
+precomposed card faces and clips the animated foil to each card, including the card
+inside a grading slab.

@@ -1,17 +1,22 @@
-// Used by the desk renderer and the shared inspection face inside raw cards and slabs.
-export const FOIL_STOPS = [
-  [0.36, '#d99db9', 0.44],
-  [0.43, '#ffb678', 0.48],
-  [0.48, '#fff0a6', 0.55],
-  [0.53, '#a8e2af', 0.51],
-  [0.59, '#93dfe4', 0.50],
-  [0.64, '#93b7eb', 0.47],
-  [0.69, '#c3a7e8', 0.47],
-];
+// The translucent spectrum is shared across Phaser card faces and DOM inspections.
+export const FOIL_COLORS = ['#fa748c', '#ffad71', '#ffe887', '#a5e893', '#75e1e4', '#86a7ff', '#c795f4'];
+export const FOIL_ALPHA = 0.34;
+export const inspectionSpectrum = [...FOIL_COLORS, FOIL_COLORS[0]]
+  .map((color, index) => color + Math.round(FOIL_ALPHA * 255).toString(16) + ' ' + index * 8 + '%')
+  .join(', ');
 
-export const inspectionSpectrum = [
-  'transparent 25%',
-  ...FOIL_STOPS.map(([position, color, alpha]) =>
-    color + Math.round(alpha * 255).toString(16).padStart(2, '0') + ' ' + position * 100 + '%'),
-  'transparent 80%',
-].join(', ');
+// Clip a spectral band against the actual bevelled card silhouette.
+export function clipSpectralBand(outline, slope, start, end) {
+  function clip(points, offset, sign) {
+    return points.flatMap((point, index) => {
+      const next = points[(index + 1) % points.length];
+      const a = (point.x + slope * point.y - offset) * sign;
+      const b = (next.x + slope * next.y - offset) * sign;
+      const crossing = (a < 0) !== (b < 0);
+      const t = crossing ? a / (a - b) : 0;
+      const intersection = { x: point.x + (next.x - point.x) * t, y: point.y + (next.y - point.y) * t };
+      return [...(a >= 0 ? [point] : []), ...(crossing ? [intersection] : [])];
+    });
+  }
+  return clip(clip(outline, start, 1), end, -1);
+}

@@ -155,19 +155,18 @@
   --light-angle: 122deg;
 }
 .grabbing .inspection-face { transition: none; }
-.inspection-face canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.inspection-face canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 .inspection-foil {
   position: absolute;
-  inset: 21% 8% 26%;
+  inset: 0;
+  clip-path: polygon(5.3% 0, 94.7% 0, 100% 4%, 100% 96%, 94.7% 100%, 5.3% 100%, 0 96%, 0 4%);
   overflow: hidden;
 }
 .inspection-foil::before {
   content: '';
   position: absolute;
-  inset: -45%;
-  background:
-    linear-gradient(var(--light-angle), var(--spectral-stops)),
-    linear-gradient(var(--light-angle), transparent 47%, #fff5e273 53%, transparent 57%);
+  inset: -30%;
+  background: repeating-linear-gradient(var(--light-angle), var(--spectral-stops));
   transform: translate(var(--light-x), var(--light-y));
   transition: transform 245ms ease-out;
 }
@@ -360,7 +359,7 @@
   background: center / 100% 100% no-repeat url('/art/title-desk.png');
   image-rendering: pixelated; }
 .title-scene::after { position: absolute; inset: 0; content: ''; background: linear-gradient(90deg,#21132bc4, transparent 67%); }
-.title-lamp { position: absolute; inset: 0; background: radial-gradient(ellipse at 51% 47%, #ffc36e27, transparent 48%);
+.title-lamp { position: absolute; inset: 0; background: radial-gradient(ellipse at 55% 39%, #ffc36e27, transparent 48%);
   mix-blend-mode: screen; animation: title-lamp 5.8s ease-in-out infinite alternate; }
 @keyframes title-lamp { to { opacity: .42; } }
 .title-copy { position: absolute; top: 50%; left: max(6%, env(safe-area-inset-left)); transform: translateY(-50%);
@@ -374,14 +373,12 @@
   font: clamp(8px, 1vw, 12px) DeskPixel, monospace; background: #eedbb9; }
 @media (prefers-reduced-motion: reduce) { .title-lamp, .tiranical-wordmark, .tutorial-target { animation: none; } }
 
-.title-blink, .title-rip { position: absolute; inset: 0; background-size: 100% 100%; }
-.title-blink { opacity: 0; background-image: url('/art/title-blink.png'); animation: title-blink 6.8s step-end infinite; }
-@keyframes title-blink { 48%, 83% { opacity: 1; } 50%, 85% { opacity: 0; } }
+.title-rip { position: absolute; inset: 0; background-size: 100% 100%; }
 .title-rip { background-image: url('/art/title-desk.png');
-  clip-path: polygon(55% 41%, 64% 34%, 71% 41%, 70% 45%, 73% 47%, 72% 57%, 67% 65%, 62% 68%, 60% 62%, 52% 58%, 49% 52%);
+  clip-path: polygon(59% 41%, 65% 31%, 70% 31%, 73% 42%, 79% 37%, 84% 37%, 87% 43%, 85% 59%, 79% 57%, 78% 73%, 64% 68%, 65% 49%, 59% 49%);
   animation: title-rip 5.4s ease-in-out infinite; }
-@keyframes title-rip { 41%, 47% { transform: translate(-.34%, -.48%); } 44%, 50% { transform: translate(.24%, .18%); } }
-@media (prefers-reduced-motion: reduce) { .title-blink, .title-rip { animation: none; } }
+@keyframes title-rip { 41%, 47% { transform: translate(-.52%, -.45%); } 44%, 50% { transform: translate(.35%, .24%); } }
+@media (prefers-reduced-motion: reduce) { .title-rip { animation: none; } }
 
 .raw-inspection-close { position: absolute; top: calc(100% + 12px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
 
@@ -420,7 +417,7 @@
 
 .title-breath {
   position: absolute; inset: 0; background: center / 100% 100% url('/art/title-desk.png');
-  mask-image: radial-gradient(ellipse 16% 26% at 83% 58%, #000 45%, transparent 88%);
+  mask-image: radial-gradient(ellipse 20% 26% at 87% 49%, #000 45%, transparent 88%);
   transform-origin: 77% 71%; animation: title-breath 4.7s ease-in-out infinite;
 }
 @keyframes title-breath { 50% { transform: translateY(-.23%) scale(1.008, 1.016); } }

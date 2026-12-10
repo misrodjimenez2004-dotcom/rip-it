@@ -1,23 +1,27 @@
 import Phaser from 'phaser';
-import { FOIL_STOPS } from './foil-spectrum.js';
+import { clipSpectralBand, FOIL_ALPHA, FOIL_COLORS } from './foil-spectrum.js';
 import { conditionTier } from './cards.js';
 
 export const CARD_WIDTH = 196;
 export const CARD_HEIGHT = CARD_WIDTH * 502 / 374;
 
-// Keep the animated foil and major scuffs within the illustration window.
-const ART = { left: -80, right: 80, top: -73, bottom: 61 };
-const SPECTRAL_STEPS = Array.from({ length: 27 }, (_, i) => {
-  const position = 0.25 + i / 26 * 0.55;
-  const stops = [[0.25, FOIL_STOPS[0][1], 0], ...FOIL_STOPS, [0.80, FOIL_STOPS.at(-1)[1], 0]];
-  const right = stops.findIndex(stop => stop[0] >= position - 1e-9);
-  const a = stops[Math.max(0, right - 1)], b = stops[right];
-  const steps = a === b ? 0 : (position - a[0]) / (b[0] - a[0]);
-  const color = Phaser.Display.Color.Interpolate.ColorWithColor(
-    Phaser.Display.Color.HexStringToColor(a[1]), Phaser.Display.Color.HexStringToColor(b[1]), 1, steps);
-  return [Phaser.Display.Color.GetColor(color.r, color.g, color.b), a[2] + (b[2] - a[2]) * steps];
+const halfWidth = CARD_WIDTH / 2;
+const halfHeight = CARD_HEIGHT / 2;
+const cut = 10.5;
+const outline = [
+  [-halfWidth + cut, -halfHeight], [halfWidth - cut, -halfHeight],
+  [halfWidth, -halfHeight + cut], [halfWidth, halfHeight - cut],
+  [halfWidth - cut, halfHeight], [-halfWidth + cut, halfHeight],
+  [-halfWidth, halfHeight - cut], [-halfWidth, -halfHeight + cut],
+].map(([x, y]) => ({ x, y }));
+const spectralSteps = FOIL_COLORS.flatMap((hex, index) => {
+  const first = Phaser.Display.Color.HexStringToColor(hex);
+  const next = Phaser.Display.Color.HexStringToColor(FOIL_COLORS[(index + 1) % FOIL_COLORS.length]);
+  return Array.from({ length: 4 }, (_, step) => {
+    const color = Phaser.Display.Color.Interpolate.ColorWithColor(first, next, 4, step);
+    return Phaser.Display.Color.GetColor(color.r, color.g, color.b);
+  });
 });
-
 
 function wearLayer(scene, card, wear, canvasOrigin = false) {
   const marks = scene.add.graphics();
@@ -88,8 +92,7 @@ export function createCardView(scene, card, width) {
   const { wear } = conditionTier(card.condition);
   if (card.foil) {
     view.foilLayer = scene.add.graphics();
-    view.foilGleam = scene.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
-    view.add([view.foilLayer, view.foilGleam]);
+    view.add(view.foilLayer);
     view.nextFoilFrame = 0;
     scene.foilViews.add(view);
     view.once(Phaser.GameObjects.Events.DESTROY, () => scene.foilViews.delete(view));
@@ -105,30 +108,23 @@ export function createCardView(scene, card, width) {
   return view;
 }
 
-function spectralLine(layer, x, slope, width, color, alpha) {
-  const y0 = Math.max(ART.top + 2, (x - ART.right + 2) / slope);
-  const y1 = Math.min(ART.bottom - 2, (x - ART.left - 2) / slope);
-  if (y1 > y0) {
-    layer.lineStyle(width, color, alpha).lineBetween(x - y0 * slope, y0, x - y1 * slope, y1);
-  }
-}
-
 export function drawFoil(view, now) {
   if (now < view.nextFoilFrame) return;
   view.nextFoilFrame = now + (view.scaleX * CARD_WIDTH < 82 ? 86 : 27);
-  const color = view.foilLayer.clear();
-  const gleam = view.foilGleam.clear();
+  const layer = view.foilLayer.clear();
   const tilt = Phaser.Math.Clamp(view.foilTilt + view.angle / 48, -1.3, 1.3);
   const lift = Phaser.Math.Clamp(view.foilLift, -1.4, 1.4);
-  const slope = 0.54 + tilt * 0.19 + lift * 0.13;
-  const sweep = Math.sin(now / 1400) * 27 + lift * 43 + tilt * 25;
-  SPECTRAL_STEPS.forEach(([hue, alpha], index) => {
-    spectralLine(color, sweep + (index - 13) * 6, slope, 6.3, hue, alpha * 0.92);
-  });
-  for (let i = -3; i <= 3; i++) {
-    spectralLine(gleam, sweep + i * 4 + 8, slope, 5, 0xfff7eb, 0.105 - Math.abs(i) * 0.022);
+  const slope = 0.49 + tilt * 0.23 + lift * 0.17;
+  const sweep = Math.sin(now / 1650) * 22 + lift * 49 + tilt * 32;
+  const bandWidth = 6;
+  const bound = halfWidth + Math.abs(slope) * halfHeight;
+  const count = spectralSteps.length;
+  for (let i = Math.floor((-bound - sweep) / bandWidth); i * bandWidth + sweep < bound; i++) {
+    const start = i * bandWidth + sweep;
+    const points = clipSpectralBand(outline, slope, start, start + bandWidth);
+    if (points.length >= 3) {
+      layer.fillStyle(spectralSteps[((i % count) + count) % count], FOIL_ALPHA)
+        .fillPoints(points, true);
+    }
   }
-  const rim = Math.round(Math.sin(now / 940 + lift) * 70);
-  color.fillStyle(0xe6c8f1, 0.39).fillRect(-92, rim - 15, 1, 31);
-  color.fillStyle(0xf8e3bc, 0.42).fillRect(91, -rim, 1, 34);
 }

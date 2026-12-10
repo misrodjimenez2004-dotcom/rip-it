@@ -67,8 +67,8 @@ export function enableCardTilt(rig, face, onTilt) {
   let drag;
   function angles(pitch, yaw) {
     face.style.transform = 'rotateX(' + pitch + 'deg) rotateY(' + yaw + 'deg)';
-    face.style.setProperty('--light-x', (yaw * 1.17) + 'px');
-    face.style.setProperty('--light-y', (-pitch * 1.2) + 'px');
+    face.style.setProperty('--light-x', (yaw * 0.27) + '%');
+    face.style.setProperty('--light-y', (-pitch * 0.27) + '%');
     face.style.setProperty('--light-angle', (122 + yaw * 0.46 - pitch * 0.31) + 'deg');
   }
   rig.addEventListener('pointerdown', event => {
